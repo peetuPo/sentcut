@@ -13,7 +13,7 @@ export function MarketingFooter({
       {(showLogo || showCallToAction) && (
         <div className="flex flex-col gap-8 py-12 sm:py-16 lg:flex-row lg:items-center lg:justify-between lg:gap-10">
           {showLogo && (
-            <a href={APP_BASE_URL} aria-label="sentcut home">
+            <a href={APP_BASE_URL} aria-label="sentcut home" className="order-2 lg:order-1">
               <img
                 src={assetUrl('brand/sentcut-logo-white.svg')}
                 alt="sentcut"
@@ -22,7 +22,7 @@ export function MarketingFooter({
             </a>
           )}
           {showCallToAction && (
-            <div className="self-center text-center lg:max-w-[420px] lg:flex-1 lg:self-end lg:text-right">
+            <div className="order-1 self-center text-center lg:order-2 lg:max-w-[420px] lg:flex-1 lg:self-end lg:text-right">
               <h2 className="text-[36px] font-medium tracking-[-0.045em] text-white sm:text-[48px]">
                 got a story?
               </h2>

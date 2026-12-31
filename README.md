@@ -43,6 +43,13 @@ application to a platform that supports both the frontend and server.
 
 Configure the public account service URL and anonymous key as `VITE_SUPABASE_URL` and
 `VITE_SUPABASE_ANON_KEY`, and apply the SQL migrations in `supabase/migrations/` to that project.
+For GitHub Pages, create repository Actions secrets named exactly `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_ANON_KEY` under **Settings → Secrets and variables → Actions**; the Pages workflow
+passes them to the frontend build and stops with a clear error if either is absent.
+These `VITE_` values are included in the browser bundle, so only use the Supabase project URL and
+public anon/publishable key here—never a service-role key. In Supabase Auth URL configuration, set
+the Site URL to `https://www.sentcut.com` and add `https://www.sentcut.com/**` to the allowed
+redirect URLs for sign-up email confirmation.
 For production account deletion, also configure `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
 `SUPABASE_SERVICE_ROLE_KEY` on the server. The service-role key must remain server-only; never
 prefix it with `VITE_` or expose it to the browser. The account deletion endpoint removes the
