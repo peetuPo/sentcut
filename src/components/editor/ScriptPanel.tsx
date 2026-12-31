@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   Check,
   Code,
@@ -116,6 +117,70 @@ export function ScriptPanel() {
       lastSyncedRef.current = serializeScriptJson(result.script);
       setScript('Edit script', result.script);
     }
+  };
+
+  const replaceEditorSelection = (
+    textarea: HTMLTextAreaElement,
+    replacement: string,
+    start = textarea.selectionStart,
+    end = textarea.selectionEnd
+  ) => {
+    const nextText =
+      textarea.value.slice(0, start) + replacement + textarea.value.slice(end);
+    handleDraftChange(nextText);
+    const cursor = start + replacement.length;
+    window.requestAnimationFrame(() => {
+      textareaRef.current?.setSelectionRange(cursor, cursor);
+    });
+  };
+
+  const handleEditorKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    const textarea = event.currentTarget;
+    const { selectionStart, selectionEnd, value } = textarea;
+
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      if (!event.shiftKey) {
+        replaceEditorSelection(textarea, '  ');
+        return;
+      }
+
+      const lineStart = value.lastIndexOf('\n', selectionStart - 1) + 1;
+      const leading = value.slice(lineStart, selectionStart);
+      const removeCount = leading.endsWith('  ') ? 2 : leading.endsWith(' ') ? 1 : 0;
+      if (removeCount > 0) {
+        replaceEditorSelection(
+          textarea,
+          '',
+          selectionStart - removeCount,
+          selectionStart
+        );
+      }
+      return;
+    }
+
+    if (
+      event.key !== 'Enter' ||
+      event.shiftKey ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    const lineStart = value.lastIndexOf('\n', selectionStart - 1) + 1;
+    const linePrefix = value.slice(lineStart, selectionStart);
+    const indentation = /^\s*/.exec(linePrefix)?.[0] ?? '';
+    const lastCharacter = linePrefix.trimEnd().slice(-1);
+    const extraIndent = lastCharacter === '{' || lastCharacter === '[' ? '  ' : '';
+    replaceEditorSelection(
+      textarea,
+      `\n${indentation}${extraIndent}`,
+      selectionStart,
+      selectionEnd
+    );
   };
 
   const handleScroll = () => {
@@ -289,7 +354,7 @@ export function ScriptPanel() {
                         errorLines.has(lineNum) ? 'bg-[rgba(200,75,75,0.12)]' : ''
                       }
                     >
-                      {tokens.length === 0 ? '\n' : tokens.map((t, ti) => (
+                      {tokens.length === 0 ? '\u00a0' : tokens.map((t, ti) => (
                         <span key={ti} className={TOKEN_COLORS[t.kind]}>
                           {t.text}
                         </span>
@@ -304,11 +369,14 @@ export function ScriptPanel() {
                 value={draft}
                 onChange={(e) => handleDraftChange(e.target.value)}
                 onScroll={handleScroll}
+                onKeyDown={handleEditorKeyDown}
                 spellCheck={false}
+                autoComplete="off"
                 autoCapitalize="off"
                 autoCorrect="off"
+                wrap="off"
                 aria-label="Script JSON editor"
-                className="absolute inset-0 h-full w-full resize-none overflow-auto whitespace-pre bg-transparent py-2.5 px-3 font-mono text-[11.5px] leading-[19px] text-transparent caret-white focus:outline-none"
+                className="absolute inset-0 h-full w-full resize-none overflow-auto whitespace-pre bg-transparent py-2.5 px-3 font-mono text-[11.5px] leading-[19px] text-transparent caret-white selection:bg-[#65748B]/50 selection:text-transparent focus:outline-none"
               />
             </div>
           </div>

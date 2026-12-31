@@ -71,7 +71,9 @@ export function LeftPanel() {
         initial={{ opacity: 0, x: -4 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.18, ease: UI_EASE }}
-        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        className={`min-h-0 flex-1 flex-col overflow-hidden ${
+          activeLeftTab === 'voices' ? 'hidden' : 'flex'
+        }`}
       >
         {activeLeftTab === 'script' ? (
           <ScriptPanel />
@@ -79,8 +81,6 @@ export function LeftPanel() {
           <ChatStylePanel />
         ) : activeLeftTab === 'media' ? (
           <MediaPanel />
-        ) : activeLeftTab === 'voices' ? (
-          <VoicesPanel />
         ) : activeLeftTab === 'audio' ? (
           <AudioPanel />
         ) : activeLeftTab === 'project' ? (
