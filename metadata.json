@@ -1,0 +1,6 @@
+{
+  "name": "Messaging Video Studio",
+  "description": "Desktop-first editor for creating vertical text-message story videos with synchronized audio, subtitles, and MP4 export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

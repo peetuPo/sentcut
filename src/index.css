@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+:root {
+  --bg-app: #0B0B0C;
+  --bg-panel: #141416;
+  --bg-surface: #1C1C1F;
+  --bg-hover: #252529;
+  --bg-active: #2E2E33;
+  --border-divider: #232327;
+  --border-subtle: #2C2C31;
+
+  --text-primary: #F2F2F3;
+  --text-secondary: #8E8E93;
+  --text-disabled: #55555A;
+
+  --accent: #FFFFFF;
+  --accent-text: #0B0B0C;
+
+  --danger: #C84B4B;
+  --danger-hover: #DC5A5A;
+  --danger-surface: rgba(200, 75, 75, 0.14);
+
+  --radius-control: 6px;
+  --radius-panel: 10px;
+
+  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-fast: 120ms;
+  --duration-panel: 200ms;
+  --duration-dialog: 280ms;
+
+  --control-height: 28px;
+  --topbar-height: 44px;
+  --rail-width: 48px;
+
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 12px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+    font-size: inherit;
+  }
+
+  :focus-visible {
+    outline: 1.5px solid rgba(255, 255, 255, 0.6);
+    outline-offset: 1px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek dark scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2C2C31;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3E3E44;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
