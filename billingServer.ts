@@ -165,9 +165,48 @@ async function getStripePrice(stripe: Stripe, priceId: string) {
   };
 }
 
+function subscriptionProfilePatch(subscription: Stripe.Subscription): BillingProfile {
+  const customerId =
+    typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id;
+  const periodEndUnix = Math.max(
+    0,
+    ...subscription.items.data.map((item) => item.current_period_end)
+  );
+
+  return {
+    plan: subscription.status === 'active' || subscription.status === 'trialing' ? 'pro' : 'free',
+    stripe_customer_id: customerId,
+    stripe_subscription_id: subscription.id,
+    subscription_status: subscription.status,
+    subscription_current_period_end: periodEndUnix
+      ? new Date(periodEndUnix * 1000).toISOString()
+      : null,
+  };
+}
+
 async function getSubscriptionStatus(stripe: Stripe, userId: string) {
   const config = readStripeConfig();
-  const profile = await getProfile(userId);
+  let profile = await getProfile(userId);
+  if (profile.stripe_subscription_id) {
+    const latestSubscription = await stripe.subscriptions.retrieve(profile.stripe_subscription_id);
+    const latestProfile = subscriptionProfilePatch(latestSubscription);
+    const profilePeriodEnd = profile.subscription_current_period_end
+      ? Date.parse(profile.subscription_current_period_end)
+      : null;
+    const latestPeriodEnd = latestProfile.subscription_current_period_end
+      ? Date.parse(latestProfile.subscription_current_period_end)
+      : null;
+    if (
+      profile.plan !== latestProfile.plan ||
+      profile.stripe_customer_id !== latestProfile.stripe_customer_id ||
+      profile.stripe_subscription_id !== latestProfile.stripe_subscription_id ||
+      profile.subscription_status !== latestProfile.subscription_status ||
+      profilePeriodEnd !== latestPeriodEnd
+    ) {
+      await updateProfileForSubscription(stripe, latestSubscription, userId);
+      profile = await getProfile(userId);
+    }
+  }
   const price = await getStripePrice(stripe, config.priceId);
   const subscriptionActive =
     profile.plan === 'pro' &&
@@ -193,39 +232,23 @@ async function updateProfileForSubscription(
   subscription: Stripe.Subscription,
   fallbackUserId?: string
 ): Promise<void> {
-  const customerId =
-    typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id;
-  const userId = subscription.metadata.supabase_user_id || fallbackUserId;
-  const periodEndUnix = Math.max(
-    0,
-    ...subscription.items.data.map((item) => item.current_period_end)
-  );
-  const periodEnd = periodEndUnix
-    ? new Date(periodEndUnix * 1000).toISOString()
-    : null;
-  const hasAccess = subscription.status === 'active' || subscription.status === 'trialing';
+  const userId = fallbackUserId || subscription.metadata.supabase_user_id;
+  const patch = subscriptionProfilePatch(subscription);
   const admin = getAdminClient();
-  const patch = {
-    plan: hasAccess ? 'pro' : 'free',
-    stripe_customer_id: customerId,
-    stripe_subscription_id: subscription.id,
-    subscription_status: subscription.status,
-    subscription_current_period_end: periodEnd,
-  };
 
   const result = userId
     ? await admin.from('profiles').update(patch).eq('id', userId).select('id').maybeSingle()
     : await admin
         .from('profiles')
         .update(patch)
-        .eq('stripe_customer_id', customerId)
+        .eq('stripe_customer_id', patch.stripe_customer_id)
         .select('id')
         .maybeSingle();
 
   if (result.error) throw new Error('Could not sync the Stripe subscription to the account.');
   if (!result.data) {
     if (subscription.status !== 'canceled' && subscription.status !== 'incomplete_expired') {
-      await stripe.subscriptions.cancel(subscription.id);
+      throw new Error('Could not find the account profile for the Stripe subscription.');
     }
     return;
   }
@@ -285,9 +308,11 @@ export function registerStripeWebhookRoute(app: express.Express): void {
           event.type === 'customer.subscription.paused' ||
           event.type === 'customer.subscription.resumed'
         ) {
+          const eventSubscription = event.data.object as Stripe.Subscription;
+          const latestSubscription = await stripe.subscriptions.retrieve(eventSubscription.id);
           await updateProfileForSubscription(
             stripe,
-            event.data.object as Stripe.Subscription
+            latestSubscription
           );
         }
         res.json({ received: true });

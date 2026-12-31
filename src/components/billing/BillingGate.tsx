@@ -50,10 +50,7 @@ export function BillingGate({ children }: BillingGateProps) {
         const nextStatus = await fetchBillingStatus();
         if (!mounted) return;
         setStatus(nextStatus);
-        if (
-          checkoutSessionId &&
-          (nextStatus.hasAccess || !confirmationError)
-        ) {
+        if (checkoutSessionId && nextStatus.hasAccess) {
           url.searchParams.delete('billing');
           url.searchParams.delete('session_id');
           window.history.replaceState(
@@ -64,9 +61,12 @@ export function BillingGate({ children }: BillingGateProps) {
           if (nextStatus.hasAccess && !successToastShown) {
             showToast('Your subscription is active.');
             successToastShown = true;
-          } else if (!nextStatus.hasAccess && confirmationError) {
-            setError(confirmationError);
           }
+        } else if (checkoutSessionId) {
+          setError(
+            confirmationError ??
+              'Checkout returned successfully, but subscription access is not active yet. Refresh this page to retry confirmation.'
+          );
         }
       } catch (err) {
         if (mounted) {
@@ -152,6 +152,11 @@ export function BillingGate({ children }: BillingGateProps) {
             )}
           </div>
         )}
+
+        <p className="mt-5 text-[12px] leading-5 text-[#A2A2A8]">
+          sentcut will contribute <strong className="font-semibold text-white">1.5% of your subscription</strong>{' '}
+          to removing CO₂ from the atmosphere.
+        </p>
 
         {error && (
           <p role="alert" className="mt-5 text-[12px] leading-5 text-[#E88A8A]">
