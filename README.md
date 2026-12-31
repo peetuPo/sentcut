@@ -28,9 +28,10 @@ The repository includes a GitHub Actions workflow that builds the Vite frontend 
 and deployment source to **GitHub Actions**. If your default branch is not `main`, update the
 branch in `.github/workflows/deploy-pages.yml`.
 
-The build automatically uses a repository subpath for project Pages URLs
+The build normally uses a repository subpath for project Pages URLs
 (`owner.github.io/repository/`) and `/` for a `owner.github.io` user or organization site.
-For a custom domain, set `VITE_BASE_PATH` to `/` in the workflow environment.
+The Pages workflow explicitly sets `VITE_BASE_PATH` to `/` for the configured `www.sentcut.com`
+custom domain; update that setting if you switch to a project Pages URL.
 
 GitHub Pages only serves static files; it does not run this project's Express server.
 Features that depend on server routes—including AI voice generation, Stripe billing, and
