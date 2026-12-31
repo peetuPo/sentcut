@@ -17,6 +17,7 @@ import { Tooltip } from '../ui/Tooltip.tsx';
 interface RailItem {
   id: LeftRailTab;
   label: string;
+  compactLabel?: string;
   icon: typeof SlidersHorizontal;
 }
 
@@ -29,7 +30,12 @@ const PRIMARY_ITEMS: readonly RailItem[] = [
 ];
 
 const UTILITY_ITEMS: readonly RailItem[] = [
-  { id: 'project', label: 'Project settings', icon: SlidersHorizontal },
+  {
+    id: 'project',
+    label: 'Project settings',
+    compactLabel: 'Project',
+    icon: SlidersHorizontal,
+  },
   { id: 'history', label: 'History', icon: ClockCounterClockwise },
 ];
 
@@ -68,7 +74,7 @@ function RailButton({
         onClick={onClick}
         className={`relative flex items-center justify-center rounded-[6px] transition-colors duration-[120ms] ${
           compact
-            ? 'h-[52px] min-w-[68px] flex-col gap-1 px-2'
+            ? 'h-[40px] w-full flex-col gap-0.5 px-0.5'
             : 'h-[32px] w-[32px]'
         } ${
           isActive || showHoverBg ? 'text-[#F2F2F3]' : 'text-[#8E8E93]'
@@ -96,10 +102,10 @@ function RailButton({
           />
         )}
 
-        <Icon size={compact ? 17 : 16} className="relative z-10" />
+        <Icon size={compact ? 15 : 16} className="relative z-10" />
         {compact && (
-          <span className="relative z-10 whitespace-nowrap text-[10px] font-medium">
-            {item.label}
+          <span className="relative z-10 whitespace-nowrap text-[9px] font-medium">
+            {item.compactLabel ?? item.label}
           </span>
         )}
       </motion.button>
@@ -148,9 +154,9 @@ export function LeftRail({ compact = false }: { compact?: boolean }) {
     return (
       <nav
         aria-label="Project tools"
-        className="w-full shrink-0 overflow-x-auto border-b border-[#232327] bg-[#141416] py-1"
+        className="w-[68px] shrink-0 overflow-y-auto border-r border-[#232327] bg-[#141416] py-1"
       >
-        <div className="flex w-max min-w-full items-center gap-1 px-2">
+        <div className="flex flex-col items-center gap-1 px-1">
           {[...PRIMARY_ITEMS, ...UTILITY_ITEMS].map((item) => (
             <RailButton
               key={item.id}

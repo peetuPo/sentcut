@@ -316,26 +316,15 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
             />
           </div>
 
-          {(loading || projects.length > 0) && (
-            <Button
-              variant="primary"
-              onClick={() => void handleCreate()}
-              disabled={creating}
-              className="h-11 px-3 sm:hidden"
-            >
-              <Plus size={15} />
-              New
-            </Button>
-          )}
-
           <Button
             variant="primary"
             onClick={() => void handleCreate()}
             disabled={creating}
-            className="hidden sm:inline-flex"
+            aria-label="Create new project"
+            className="h-11 shrink-0 px-3"
           >
-            <Plus size={13} />
-            New project
+            <Plus size={15} />
+            New
           </Button>
 
           <span className="hidden sm:inline-flex">
@@ -385,17 +374,7 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
                 <Button variant="secondary" className="mt-4" onClick={() => setQuery('')}>
                   Clear search
                 </Button>
-              ) : (
-                <Button
-                  variant="primary"
-                  className="mt-4"
-                  onClick={() => void handleCreate()}
-                  disabled={creating}
-                >
-                  <Plus size={13} />
-                  New project
-                </Button>
-              )}
+              ) : null}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">

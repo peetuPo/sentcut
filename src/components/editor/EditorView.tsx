@@ -288,12 +288,12 @@ export function EditorView({ onBackToProjects }: EditorViewProps) {
       {mobilePanel && (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:hidden">
           {mobilePanel === 'tools' ? (
-            <>
+            <div className="flex min-h-0 flex-1 overflow-hidden">
               <LeftRail compact />
               <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
                 <LeftPanel />
               </div>
-            </>
+            </div>
           ) : (
             <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
               <InspectorPanel />
