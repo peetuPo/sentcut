@@ -506,8 +506,8 @@ export function PreviewStage() {
         </div>
       </div>
 
-      <div className="flex h-[36px] shrink-0 items-center justify-between gap-2 border-t border-[#1C1C1F] bg-[#141416] px-3">
-        <div className="flex min-w-[116px] items-center gap-1.5 tabular-nums text-[11px]">
+      <div className="flex h-[56px] shrink-0 items-center justify-between gap-1 border-t border-[#1C1C1F] bg-[#141416] px-2 sm:h-[36px] sm:gap-2 sm:px-3">
+        <div className="flex min-w-0 items-center gap-1 tabular-nums text-[10px] sm:min-w-[116px] sm:gap-1.5 sm:text-[11px]">
           <span className="text-[#F2F2F3]">{formatTimecode(playheadSeconds)}</span>
           <span className="text-[#55555A]">/</span>
           <span className="text-[#8E8E93]">{formatTimecode(durationSeconds)}</span>
@@ -518,6 +518,7 @@ export function PreviewStage() {
             label="Step back 1 frame"
             shortcut="←"
             tooltipSide="top"
+            className="hidden sm:inline-flex"
             disabled={durationSeconds <= 0}
             onClick={() => stepFrames(-1, durationSeconds)}
           >
@@ -527,6 +528,7 @@ export function PreviewStage() {
             label={isPlaying ? 'Pause' : 'Play'}
             shortcut="Space"
             tooltipSide="top"
+            className="h-11 w-11 sm:h-7 sm:w-7"
             disabled={durationSeconds <= 0}
             active={isPlaying}
             onClick={() => {
@@ -540,6 +542,7 @@ export function PreviewStage() {
             label="Step forward 1 frame"
             shortcut="→"
             tooltipSide="top"
+            className="hidden sm:inline-flex"
             disabled={durationSeconds <= 0}
             onClick={() => stepFrames(1, durationSeconds)}
           >
@@ -556,6 +559,7 @@ export function PreviewStage() {
           <IconButton
             label={`Safe-area guides: ${settings.safeAreaGuide === 'none' ? 'Off' : settings.safeAreaGuide}`}
             tooltipSide="top"
+            className="h-11 w-11 sm:h-7 sm:w-7"
             active={settings.safeAreaGuide !== 'none'}
             onClick={cycleGuide}
           >
@@ -582,6 +586,7 @@ export function PreviewStage() {
           <IconButton
             label="Fit to viewport"
             tooltipSide="top"
+            className="h-11 w-11 sm:h-7 sm:w-7"
             onClick={() => setPreviewZoom('fit')}
           >
             <CornersOut size={14} />

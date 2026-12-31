@@ -271,26 +271,37 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
   return (
     <div className="flex h-full w-full flex-col bg-[#0B0B0C]">
       {/* Top bar (44px) */}
-      <header className="flex h-[44px] shrink-0 items-center justify-between gap-2 border-b border-[#232327] bg-[#141416] px-2 sm:gap-4 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          {APP_NAME && (
-            <>
-              <span className="whitespace-nowrap text-[13px] font-medium text-[#F2F2F3]">
-                {APP_NAME}
+      <header className="flex shrink-0 flex-col gap-2 border-b border-[#232327] bg-[#141416] px-3 py-2 sm:h-[44px] sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4 sm:py-0">
+        <div className="flex h-11 min-w-0 items-center justify-between sm:h-full">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            {APP_NAME && (
+              <>
+                <span className="hidden whitespace-nowrap text-[13px] font-medium text-[#F2F2F3] sm:inline">
+                  {APP_NAME}
+                </span>
+                <span className="hidden h-3.5 w-[1px] bg-[#232327] sm:inline" aria-hidden="true" />
+              </>
+            )}
+            <h1 className="whitespace-nowrap text-[13px] font-medium text-[#F2F2F3]">Projects</h1>
+            {user && (
+              <span className="hidden whitespace-nowrap text-[11px] text-[#8E8E93] sm:inline">
+                {user.mode === 'local' ? 'Local workspace' : user.email}
               </span>
-              <span className="h-3.5 w-[1px] bg-[#232327]" aria-hidden="true" />
-            </>
-          )}
-          <h1 className="whitespace-nowrap text-[13px] font-medium text-[#F2F2F3]">Projects</h1>
-          {user && (
-            <span className="hidden whitespace-nowrap text-[11px] text-[#8E8E93] sm:inline">
-              {user.mode === 'local' ? 'Local workspace' : user.email}
-            </span>
-          )}
+            )}
+          </div>
+          <div className="sm:hidden">
+            <IconButton
+              label="Account settings"
+              className="h-11 w-11"
+              onClick={() => setAccountSettingsOpen(true)}
+            >
+              <UserCircle size={17} />
+            </IconButton>
+          </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <div className="relative flex items-center">
+        <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:shrink-0">
+          <div className="relative flex min-w-0 flex-1 items-center sm:flex-none">
             <MagnifyingGlass
               size={13}
               className="pointer-events-none absolute left-2.5 text-[#8E8E93]"
@@ -301,9 +312,19 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search projects"
               aria-label="Search projects"
-              className="h-[28px] w-[min(28vw,120px)] rounded-[6px] bg-[#1C1C1F] pl-7 pr-2.5 text-[12px] text-[#F2F2F3] placeholder-[#55555A] transition-colors focus:bg-[#222226] focus:outline-none sm:w-[180px] md:w-[220px]"
+              className="h-10 w-full rounded-[6px] bg-[#1C1C1F] pl-8 pr-2.5 text-[12px] text-[#F2F2F3] placeholder-[#77777E] transition-colors focus:bg-[#222226] focus:outline-none sm:h-[28px] sm:w-[180px] md:w-[220px]"
             />
           </div>
+
+          <Button
+            variant="primary"
+            onClick={() => void handleCreate()}
+            disabled={creating}
+            className="h-11 px-3 sm:hidden"
+          >
+            <Plus size={15} />
+            New
+          </Button>
 
           <Button
             variant="primary"
@@ -315,26 +336,19 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
             New project
           </Button>
 
-          <span className="sm:hidden">
-            <IconButton label="Create project" onClick={() => void handleCreate()} disabled={creating}>
-              <Plus size={14} />
+          <span className="hidden sm:inline-flex">
+            <IconButton label="Account settings" onClick={() => setAccountSettingsOpen(true)}>
+              <UserCircle size={15} />
             </IconButton>
           </span>
-
-          <IconButton
-            label="Account settings"
-            onClick={() => setAccountSettingsOpen(true)}
-          >
-            <UserCircle size={15} />
-          </IconButton>
         </div>
       </header>
 
       {/* Main grid */}
-      <main className="min-h-0 flex-1 overflow-y-auto p-6">
+      <main className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-6">
         <div className="mx-auto flex h-full w-full max-w-[1200px] flex-col">
           {loading ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, i) => (
                 <div
                   key={i}
@@ -382,7 +396,7 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
               {filtered.map((project) => {
                 const isRenaming = renamingId === project.id;
                 return (
@@ -392,13 +406,13 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
                     initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.2, ease: UI_EASE }}
-                    className="group flex flex-col overflow-hidden rounded-[10px] bg-[#141416] transition-colors duration-[120ms] hover:bg-[#19191C]"
+                    className="group flex flex-row items-center gap-3 rounded-[10px] bg-[#141416] p-2.5 transition-colors duration-[120ms] hover:bg-[#19191C] sm:flex-col sm:items-stretch sm:gap-0 sm:overflow-hidden sm:p-0"
                   >
                     {/* 9:16 visual canvas preview thumbnail */}
                     <button
                       type="button"
                       onClick={() => onOpenProject(project)}
-                      className="relative flex aspect-[9/12] w-full items-center justify-center overflow-hidden bg-[#0F0F11] p-3 text-left transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-white/60"
+                      className="relative flex aspect-[9/12] w-[68px] shrink-0 items-center justify-center overflow-hidden bg-[#0F0F11] p-1 text-left transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-white/60 sm:aspect-[9/12] sm:w-full sm:p-3"
                     >
                       <ProjectThumbnail
                         project={project}
@@ -412,7 +426,7 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
                     </button>
 
                     {/* Footer info + actions */}
-                    <div className="flex items-start justify-between gap-2 p-3">
+                    <div className="flex min-w-0 flex-1 flex-col justify-center gap-2 p-1 sm:flex-row sm:items-start sm:justify-between sm:gap-2 sm:p-3">
                       <div className="min-w-0 flex-1">
                         {isRenaming ? (
                           <input
@@ -440,7 +454,7 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
                             {project.title}
                           </button>
                         )}
-                        <div className="mt-1 flex items-center gap-1.5 text-[11px] tabular-nums text-[#8E8E93]">
+                        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] tabular-nums text-[#8E8E93] sm:text-[11px]">
                           <span>{formatRelativeTime(project.updated_at)}</span>
                           <span aria-hidden="true">·</span>
                           <span>{project.settings.fps}fps</span>
@@ -453,6 +467,7 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
                         <IconButton
                           label="Rename"
                           tooltipSide="top"
+                          className="h-11 w-11 sm:h-7 sm:w-7"
                           onClick={() => startRename(project)}
                         >
                           <PencilSimple size={13} />
@@ -460,6 +475,7 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
                         <IconButton
                           label="Duplicate"
                           tooltipSide="top"
+                          className="h-11 w-11 sm:h-7 sm:w-7"
                           onClick={() => void handleDuplicate(project)}
                         >
                           <Copy size={13} />
@@ -468,6 +484,7 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
                           label="Delete"
                           tooltipSide="top"
                           destructive
+                          className="h-11 w-11 sm:h-7 sm:w-7"
                           onClick={() => void handleDelete(project)}
                         >
                           <Trash size={13} />

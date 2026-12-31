@@ -131,14 +131,18 @@ export function TopBar({
   };
 
   return (
-    <header className="flex h-[44px] shrink-0 items-center justify-between gap-1.5 border-b border-[#0B0B0C] bg-[#141416] px-2 sm:gap-3 sm:px-2.5">
+    <header className="flex h-[56px] shrink-0 items-center justify-between gap-1 border-b border-[#0B0B0C] bg-[#141416] px-1.5 sm:h-[44px] sm:gap-3 sm:px-2.5">
       {/* Left cluster: back + editable title */}
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <IconButton label="Back to projects" onClick={onBack}>
+      <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2">
+        <IconButton
+          label="Back to projects"
+          className="h-11 w-11 sm:h-7 sm:w-7"
+          onClick={onBack}
+        >
           <CaretLeft size={14} />
         </IconButton>
 
-        <span className="h-4 w-[1px] shrink-0 bg-[#232327]" aria-hidden="true" />
+        <span className="hidden h-4 w-[1px] shrink-0 bg-[#232327] sm:block" aria-hidden="true" />
 
         {editingTitle ? (
           <input
@@ -152,14 +156,14 @@ export function TopBar({
               else if (e.key === 'Escape') setEditingTitle(false);
             }}
             aria-label="Project title"
-            className="h-[26px] w-full max-w-[260px] rounded-[6px] bg-[#1C1C1F] px-2 text-[12px] font-medium text-[#F2F2F3] ring-1 ring-[#3A3A41] focus:outline-none"
+            className="h-[36px] min-w-0 w-full rounded-[6px] bg-[#1C1C1F] px-2 text-[12px] font-medium text-[#F2F2F3] ring-1 ring-[#3A3A41] focus:outline-none sm:h-[26px] sm:max-w-[260px]"
           />
         ) : (
           <button
             type="button"
             onClick={startEdit}
             title="Click to rename project"
-            className="max-w-[280px] truncate rounded-[6px] px-2 py-1 text-[13px] font-medium text-[#F2F2F3] transition-colors duration-[120ms] hover:bg-[#1C1C1F]"
+            className="min-w-0 flex-1 truncate rounded-[6px] px-1.5 py-1 text-[12px] font-medium text-[#F2F2F3] transition-colors duration-[120ms] hover:bg-[#1C1C1F] sm:max-w-[280px] sm:flex-none sm:px-2 sm:text-[13px]"
           >
             {project.title}
           </button>
@@ -176,8 +180,27 @@ export function TopBar({
         </IconButton>
       </div>
 
+      <div className="flex shrink-0 items-center gap-0.5 md:hidden">
+        <IconButton
+          label="Undo"
+          disabled={!canUndo}
+          className="h-11 w-11"
+          onClick={undo}
+        >
+          <ArrowArcLeft size={16} />
+        </IconButton>
+        <IconButton
+          label="Redo"
+          disabled={!canRedo}
+          className="h-11 w-11"
+          onClick={redo}
+        >
+          <ArrowArcRight size={16} />
+        </IconButton>
+      </div>
+
       {/* Right cluster: save status + shortcuts */}
-      <div className="flex flex-1 items-center justify-end gap-2">
+      <div className="flex shrink-0 items-center justify-end gap-1 sm:flex-1 sm:gap-2">
         <div className="hidden items-center sm:flex">{renderSaveStatus()}</div>
 
         <span className="hidden h-4 w-[1px] shrink-0 bg-[#232327] sm:block" aria-hidden="true" />
@@ -194,7 +217,11 @@ export function TopBar({
 
         <span className="h-4 w-[1px] shrink-0 bg-[#232327]" aria-hidden="true" />
 
-        <IconButton label="Account settings" onClick={onOpenAccountSettings}>
+        <IconButton
+          label="Account settings"
+          className="hidden h-11 w-11 sm:inline-flex sm:h-7 sm:w-7"
+          onClick={onOpenAccountSettings}
+        >
           <UserCircle size={14} />
         </IconButton>
 

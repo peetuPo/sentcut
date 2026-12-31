@@ -291,15 +291,9 @@ export function AccountSettingsView({ onBack, backLabel }: AccountSettingsViewPr
           ) : (
             <>
               <section className="border-b border-[#29292E] py-8">
-                <p className="text-[10px] uppercase tracking-[0.16em] text-[#77777E]">
-                  Workspace
-                </p>
-                <h1 className="mt-2 text-[30px] font-medium tracking-[-0.04em] text-white sm:text-[34px]">
+                <h1 className="text-[30px] font-medium tracking-[-0.04em] text-white sm:text-[34px]">
                   Account settings
                 </h1>
-                <p className="mt-2 max-w-[520px] text-[12px] leading-5 text-[#8E8E93]">
-                  Manage your profile, subscription, and account security.
-                </p>
                 <div className="mt-5 flex min-w-0 items-center gap-2 text-[12px] text-[#A2A2A8]">
                   <UserCircle size={17} className="shrink-0 text-[#77777E]" aria-hidden="true" />
                   <span className="min-w-0 break-all">
@@ -567,11 +561,11 @@ export function AccountSettingsView({ onBack, backLabel }: AccountSettingsViewPr
             </>
           )}
 
-          <footer className="flex flex-wrap gap-5 border-t border-[#232327] py-5 text-[11px] text-[#77777E]">
-            <a href={routeUrl('privacy')} target="_blank" rel="noopener" className="hover:text-white">
+          <footer className="flex flex-nowrap items-center gap-6 border-t border-[#232327] py-5 text-[11px] text-[#77777E]">
+            <a href={routeUrl('privacy')} target="_blank" rel="noopener" className="whitespace-nowrap hover:text-white">
               Privacy
             </a>
-            <a href={routeUrl('terms')} target="_blank" rel="noopener" className="hover:text-white">
+            <a href={routeUrl('terms')} target="_blank" rel="noopener" className="whitespace-nowrap hover:text-white">
               Terms
             </a>
           </footer>

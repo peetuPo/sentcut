@@ -35,6 +35,7 @@ const UTILITY_ITEMS: readonly RailItem[] = [
 
 function RailButton({
   item,
+  compact = false,
   isActive,
   isHovered,
   suppressHover,
@@ -43,6 +44,7 @@ function RailButton({
   onActiveArrived,
 }: {
   item: RailItem;
+  compact?: boolean;
   isActive: boolean;
   isHovered: boolean;
   suppressHover: boolean;
@@ -64,7 +66,11 @@ function RailButton({
         onPointerEnter={() => onHoverChange(true)}
         onPointerLeave={() => onHoverChange(false)}
         onClick={onClick}
-        className={`relative flex h-[32px] w-[32px] items-center justify-center rounded-[6px] transition-colors duration-[120ms] ${
+        className={`relative flex items-center justify-center rounded-[6px] transition-colors duration-[120ms] ${
+          compact
+            ? 'h-[52px] min-w-[68px] flex-col gap-1 px-2'
+            : 'h-[32px] w-[32px]'
+        } ${
           isActive || showHoverBg ? 'text-[#F2F2F3]' : 'text-[#8E8E93]'
         }`}
       >
@@ -83,20 +89,25 @@ function RailButton({
 
         {isActive && (
           <motion.span
-            layoutId="left-rail-active"
+            layoutId={compact ? 'left-rail-active-mobile' : 'left-rail-active'}
             transition={{ duration: 0.22, ease: UI_EASE }}
             onLayoutAnimationComplete={onActiveArrived}
             className="pointer-events-none absolute inset-0 rounded-[6px] bg-[#252529]"
           />
         )}
 
-        <Icon size={16} className="relative z-10" />
+        <Icon size={compact ? 17 : 16} className="relative z-10" />
+        {compact && (
+          <span className="relative z-10 whitespace-nowrap text-[10px] font-medium">
+            {item.label}
+          </span>
+        )}
       </motion.button>
     </Tooltip>
   );
 }
 
-export function LeftRail() {
+export function LeftRail({ compact = false }: { compact?: boolean }) {
   const activeLeftTab = useLayoutStore((s) => s.activeLeftTab);
   const leftPanelOpen = useLayoutStore((s) => s.leftPanelOpen);
   const setActiveLeftTab = useLayoutStore((s) => s.setActiveLeftTab);
@@ -132,6 +143,34 @@ export function LeftRail() {
     setTransitioning(false);
     setClickedId(null);
   };
+
+  if (compact) {
+    return (
+      <nav
+        aria-label="Project tools"
+        className="w-full shrink-0 overflow-x-auto border-b border-[#232327] bg-[#141416] py-1"
+      >
+        <div className="flex w-max min-w-full items-center gap-1 px-2">
+          {[...PRIMARY_ITEMS, ...UTILITY_ITEMS].map((item) => (
+            <RailButton
+              key={item.id}
+              item={item}
+              compact
+              isActive={activeLeftTab === item.id}
+              isHovered={hoveredId === item.id}
+              suppressHover={transitioning && clickedId === item.id}
+              onHoverChange={(hovered) => {
+                if (hovered) setHoveredId(item.id);
+                else setHoveredId((curr) => (curr === item.id ? null : curr));
+              }}
+              onClick={() => handleSelect(item.id)}
+              onActiveArrived={handleActiveArrived}
+            />
+          ))}
+        </div>
+      </nav>
+    );
+  }
 
   return (
     <nav

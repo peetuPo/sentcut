@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { FilmStrip, FolderSimple, SlidersHorizontal, X } from '@phosphor-icons/react';
 import { compileTimeline, getEffectiveDurationSec } from '../../engine/compiler.ts';
 import { soundEngine } from '../../lib/audioEngine.ts';
 import { getCompileOptionsForProject } from '../../lib/voiceUtils.ts';
@@ -294,59 +295,63 @@ export function EditorView({ onBackToProjects }: EditorViewProps) {
 
       <nav
         aria-label="Editor panels"
-        className="grid h-[50px] shrink-0 grid-cols-3 border-t border-[#232327] bg-[#141416] lg:hidden"
+        className="grid h-[calc(60px+env(safe-area-inset-bottom))] shrink-0 grid-cols-3 border-t border-[#232327] bg-[#141416] pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {([
-          ['tools', 'Tools'],
-          ['inspector', 'Inspector'],
-          ['timeline', 'Timeline'],
-        ] as const).map(([panel, label]) => (
+          ['tools', 'Tools', FolderSimple],
+          ['inspector', 'Edit', SlidersHorizontal],
+          ['timeline', 'Timeline', FilmStrip],
+        ] as const).map(([panel, label, Icon]) => (
           <button
             key={panel}
             type="button"
             aria-expanded={mobilePanel === panel}
             onClick={() => setMobilePanel((current) => (current === panel ? null : panel))}
-            className={`text-[11px] font-medium transition-colors ${
+            className={`flex h-full flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
               mobilePanel === panel ? 'text-white' : 'text-[#8E8E93] hover:text-white'
             }`}
           >
-            {label}
+            <Icon size={18} weight={mobilePanel === panel ? 'fill' : 'regular'} />
+            <span>{label}</span>
           </button>
         ))}
       </nav>
 
       {mobilePanel && (
         <div
-          className="fixed inset-0 z-[80] flex items-end bg-black/60 lg:hidden"
-          onClick={() => setMobilePanel(null)}
+          className="fixed inset-0 z-[80] flex bg-[#141416] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:hidden"
         >
           <section
             role="dialog"
             aria-modal="true"
             aria-label={`${mobilePanel} panel`}
-            className="flex h-[72dvh] max-h-[78dvh] w-full flex-col overflow-hidden rounded-t-[12px] border-t border-[#343438] bg-[#141416] pb-[env(safe-area-inset-bottom)]"
-            onClick={(event) => event.stopPropagation()}
+            className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#141416]"
           >
-            <header className="flex h-[42px] shrink-0 items-center justify-between border-b border-[#29292E] px-4">
+            <header className="flex h-[56px] shrink-0 items-center justify-between border-b border-[#29292E] px-4">
               <h2 className="text-[12px] font-medium capitalize text-[#E7E7E9]">
-                {mobilePanel === 'tools' ? 'Project tools' : mobilePanel}
+                {mobilePanel === 'tools'
+                  ? 'Project tools'
+                  : mobilePanel === 'inspector'
+                    ? 'Edit selection'
+                    : 'Timeline'}
               </h2>
               <button
                 type="button"
                 onClick={() => setMobilePanel(null)}
-                className="px-2 py-1 text-[11px] text-[#A2A2A8] hover:text-white"
+                className="inline-flex h-11 items-center gap-2 rounded-[6px] px-3 text-[12px] font-medium text-[#A2A2A8] transition-colors hover:bg-[#252529] hover:text-white"
               >
                 Done
+                <X size={15} />
               </button>
             </header>
             <div className="flex min-h-0 flex-1 overflow-hidden">
               {mobilePanel === 'tools' ? (
-                <>
-                  <LeftRail />
-                  <div className="min-w-0 flex-1 overflow-hidden">
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                  <LeftRail compact />
+                  <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
                     <LeftPanel />
                   </div>
-                </>
+                </div>
               ) : mobilePanel === 'inspector' ? (
                 <div className="min-w-0 flex-1 overflow-hidden">
                   <InspectorPanel />

@@ -316,7 +316,7 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
         aria-expanded={open}
         title="Export MP4 (Ctrl+E)"
         onClick={() => onOpenChange(!open)}
-        className={`flex h-[28px] items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-[120ms] ${
+        className={`flex h-11 items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-[120ms] sm:h-[28px] ${
           stage === 'exporting'
             ? 'bg-[#252529] text-[#F2F2F3] ring-1 ring-[#3A3A41]'
             : 'bg-white text-[#0B0B0C] shadow-[0_1px_2px_rgba(0,0,0,0.18)] hover:bg-[#E5E5E7]'

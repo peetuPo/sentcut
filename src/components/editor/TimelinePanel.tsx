@@ -30,6 +30,13 @@ const LANE_HEIGHT_PX = 32;
 const EDGE_SCROLL_ZONE_PX = 48;
 const EDGE_SCROLL_EDGE_PX_PER_FRAME = 10;
 const EDGE_SCROLL_MAX_PX_PER_FRAME = 68;
+const MOBILE_TRACK_LABELS: Record<TrackId, string> = {
+  background: 'BG',
+  messages: 'Chat',
+  music: 'Music',
+  sfx: 'SFX',
+  voice: 'Voice',
+};
 
 interface DragPreview {
   kind: 'move-clip' | 'trim-clip' | 'move-item' | 'trim-item';
@@ -772,16 +779,16 @@ export function TimelinePanel() {
       className="relative flex h-full w-full flex-col overflow-hidden bg-[#141416]"
     >
       {/* Timeline toolbar */}
-      <div className="flex h-[32px] shrink-0 items-center justify-between gap-2 border-b border-[#232327] px-3">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-medium text-[#8E8E93]">Timeline</span>
-          <span className="mx-0.5 h-3 w-[1px] bg-[#232327]" aria-hidden="true" />
+      <div className="flex h-[72px] shrink-0 flex-col justify-center gap-1 border-b border-[#232327] px-2 sm:h-[32px] sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:px-3">
+        <div className="flex min-w-0 items-center gap-1 overflow-x-auto sm:gap-1.5 sm:overflow-visible">
+          <span className="hidden text-[11px] font-medium text-[#8E8E93] sm:inline">Timeline</span>
+          <span className="mx-0.5 hidden h-3 w-[1px] bg-[#232327] sm:block" aria-hidden="true" />
           <Tooltip label="Snap to edges and playhead" side="top">
             <button
               type="button"
               aria-pressed={timeline.snapEnabled}
               onClick={() => setTimelineOption('snapEnabled', !timeline.snapEnabled)}
-              className={`flex h-[22px] items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+              className={`flex h-11 shrink-0 items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium transition-colors duration-[120ms] sm:h-[22px] ${
                 timeline.snapEnabled
                   ? 'bg-[#252529] text-[#F2F2F3]'
                   : 'text-[#8E8E93] hover:text-[#F2F2F3]'
@@ -796,7 +803,7 @@ export function TimelinePanel() {
               type="button"
               aria-pressed={timeline.rippleMode}
               onClick={() => setTimelineOption('rippleMode', !timeline.rippleMode)}
-              className={`flex h-[22px] items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+              className={`flex h-11 shrink-0 items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium transition-colors duration-[120ms] sm:h-[22px] ${
                 timeline.rippleMode
                   ? 'bg-[#FFFFFF] text-[#0B0B0C]'
                   : 'text-[#8E8E93] hover:text-[#F2F2F3]'
@@ -806,13 +813,13 @@ export function TimelinePanel() {
             </button>
           </Tooltip>
 
-          <span className="mx-0.5 h-3 w-[1px] bg-[#232327]" aria-hidden="true" />
+          <span className="mx-0.5 hidden h-3 w-[1px] bg-[#232327] sm:block" aria-hidden="true" />
 
           <IconButton
             label="Split at playhead"
             shortcut="S"
             tooltipSide="top"
-            className="h-[22px] w-[22px]"
+            className="h-11 w-11 sm:h-[22px] sm:w-[22px]"
             onClick={() => {
               const res = splitAtPlayhead();
               if (!res.ok) showToast(res.message, { tone: 'error' });
@@ -825,7 +832,7 @@ export function TimelinePanel() {
             shortcut="Ctrl+D"
             tooltipSide="top"
             disabled={!hasSelection}
-            className="h-[22px] w-[22px]"
+            className="h-11 w-11 sm:h-[22px] sm:w-[22px]"
             onClick={() => duplicateSelected()}
           >
             <Copy size={12} />
@@ -835,7 +842,7 @@ export function TimelinePanel() {
             shortcut="Del"
             tooltipSide="top"
             disabled={!hasSelection}
-            className="h-[22px] w-[22px]"
+            className="h-11 w-11 sm:h-[22px] sm:w-[22px]"
             onClick={() => deleteSelected()}
           >
             <Trash size={12} />
@@ -843,12 +850,12 @@ export function TimelinePanel() {
 
           {customEndSec !== null && (
             <>
-              <span className="mx-0.5 h-3 w-[1px] bg-[#232327]" aria-hidden="true" />
+              <span className="mx-0.5 hidden h-3 w-[1px] bg-[#232327] sm:block" aria-hidden="true" />
               <button
                 type="button"
                 onClick={() => updateSettings('Reset video end time', { videoEndSeconds: null })}
                 title="Reset video end to auto"
-                className="flex h-[22px] items-center gap-1 rounded-[4px] bg-[#252529] px-2 tabular-nums text-[10.5px] font-medium text-[#F2F2F3] transition-colors hover:bg-[#2F2F35]"
+                className="flex h-11 shrink-0 items-center gap-1 rounded-[4px] bg-[#252529] px-2 tabular-nums text-[10.5px] font-medium text-[#F2F2F3] transition-colors hover:bg-[#2F2F35] sm:h-[22px]"
               >
                 <span>End {effectiveEndSec.toFixed(1)}s</span>
                 <ArrowCounterClockwise size={10} className="text-[#8E8E93]" />
@@ -857,7 +864,7 @@ export function TimelinePanel() {
           )}
         </div>
 
-        <label className="flex items-center gap-2">
+        <label className="flex h-8 shrink-0 items-center justify-end gap-2 sm:h-auto">
           <span className="text-[11px] text-[#8E8E93]">Zoom</span>
           <input
             type="range"
@@ -867,7 +874,7 @@ export function TimelinePanel() {
             value={zoom}
             onChange={(e) => setTimelineOption('zoomPxPerSec', Number(e.target.value))}
             aria-label="Timeline zoom"
-            className="h-1 w-[96px] cursor-pointer appearance-none rounded-full bg-[#2C2C31] accent-white"
+            className="h-8 w-[min(48vw,180px)] cursor-pointer appearance-none rounded-full bg-[#2C2C31] accent-white sm:h-1 sm:w-[96px]"
           />
           <span className="w-[46px] text-right tabular-nums text-[11px] text-[#8E8E93]">
             {zoom}px/s
@@ -878,7 +885,7 @@ export function TimelinePanel() {
       {/* Track headers + scrollable ruler/lanes */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Track headers column */}
-        <div className="flex w-[196px] shrink-0 flex-col border-r border-[#232327] bg-[#141416]">
+        <div className="flex w-[156px] shrink-0 flex-col border-r border-[#232327] bg-[#141416] sm:w-[196px]">
           <div className="h-[24px] shrink-0 border-b border-[#232327]" />
           <div className="flex-1 overflow-y-auto">
             {TRACK_ORDER.map((id) => {
@@ -886,14 +893,15 @@ export function TimelinePanel() {
               return (
                 <div
                   key={id}
-                  className="flex h-[32px] items-center justify-between gap-2 border-b border-[#1E1E22] px-2.5"
+                  className="flex h-[32px] items-center justify-between gap-1 border-b border-[#1E1E22] px-1.5 sm:gap-2 sm:px-2.5"
                 >
                   <span
-                    className={`truncate text-[11px] ${
+                    className={`min-w-0 truncate text-[10px] sm:text-[11px] ${
                       track.hidden || track.muted ? 'text-[#55555A]' : 'text-[#F2F2F3]'
                     }`}
                   >
-                    {track.label}
+                    <span className="sm:hidden">{MOBILE_TRACK_LABELS[id]}</span>
+                    <span className="hidden sm:inline">{track.label}</span>
                   </span>
 
                   <div className="flex shrink-0 items-center gap-0.5">
@@ -903,7 +911,7 @@ export function TimelinePanel() {
                         aria-label={`${track.muted ? 'Unmute' : 'Mute'} ${track.label}`}
                         aria-pressed={track.muted}
                         onClick={() => updateTrack(id, { muted: !track.muted })}
-                        className={`flex h-[20px] w-[20px] items-center justify-center rounded-[4px] transition-colors ${
+                        className={`flex h-6 w-6 items-center justify-center rounded-[4px] transition-colors sm:h-5 sm:w-5 ${
                           track.muted
                             ? 'bg-[#2E2E33] text-[#F2F2F3]'
                             : 'text-[#8E8E93] hover:bg-[#252529] hover:text-[#F2F2F3]'
@@ -919,7 +927,7 @@ export function TimelinePanel() {
                         aria-label={`${track.solo ? 'Unsolo' : 'Solo'} ${track.label}`}
                         aria-pressed={track.solo}
                         onClick={() => updateTrack(id, { solo: !track.solo })}
-                        className={`flex h-[20px] w-[20px] items-center justify-center rounded-[4px] text-[10px] font-medium transition-colors ${
+                        className={`flex h-6 w-6 items-center justify-center rounded-[4px] text-[10px] font-medium transition-colors sm:h-5 sm:w-5 ${
                           track.solo
                             ? 'bg-[#FFFFFF] text-[#0B0B0C]'
                             : 'text-[#8E8E93] hover:bg-[#252529] hover:text-[#F2F2F3]'
@@ -935,7 +943,7 @@ export function TimelinePanel() {
                         aria-label={`${track.locked ? 'Unlock' : 'Lock'} ${track.label}`}
                         aria-pressed={track.locked}
                         onClick={() => updateTrack(id, { locked: !track.locked })}
-                        className={`flex h-[20px] w-[20px] items-center justify-center rounded-[4px] transition-colors ${
+                        className={`flex h-6 w-6 items-center justify-center rounded-[4px] transition-colors sm:h-5 sm:w-5 ${
                           track.locked
                             ? 'bg-[#2E2E33] text-[#F2F2F3]'
                             : 'text-[#8E8E93] hover:bg-[#252529] hover:text-[#F2F2F3]'
@@ -951,7 +959,7 @@ export function TimelinePanel() {
                         aria-label={`${track.hidden ? 'Show' : 'Hide'} ${track.label}`}
                         aria-pressed={track.hidden}
                         onClick={() => updateTrack(id, { hidden: !track.hidden })}
-                        className={`flex h-[20px] w-[20px] items-center justify-center rounded-[4px] transition-colors ${
+                        className={`flex h-6 w-6 items-center justify-center rounded-[4px] transition-colors sm:h-5 sm:w-5 ${
                           track.hidden
                             ? 'bg-[#2E2E33] text-[#F2F2F3]'
                             : 'text-[#8E8E93] hover:bg-[#252529] hover:text-[#F2F2F3]'
