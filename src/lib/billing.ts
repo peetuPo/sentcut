@@ -1,8 +1,8 @@
 import { z } from 'zod';
+import { apiUrl } from './paths.ts';
 import { supabase } from './supabase.ts';
 
 const billingPriceSchema = z.object({
-  productName: z.string(),
   amountMinor: z.number().finite().nonnegative(),
   currency: z.string().length(3),
   interval: z.enum(['day', 'week', 'month', 'year']),
@@ -53,7 +53,7 @@ async function billingRequest<T>(
   body?: unknown
 ): Promise<T> {
   const token = await getAccessToken();
-  const response = await fetch(path, {
+  const response = await fetch(apiUrl(path), {
     method,
     credentials: 'same-origin',
     headers: {
@@ -65,6 +65,11 @@ async function billingRequest<T>(
 
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
+    if (response.status === 404) {
+      throw new Error(
+        'Billing server not found. GitHub Pages only hosts the website; deploy the Express server and set VITE_API_BASE_URL to its public URL.'
+      );
+    }
     const errorPayload = z.object({ error: z.string() }).safeParse(payload);
     throw new Error(
       errorPayload.success ? errorPayload.data.error : `Billing request failed (${response.status}).`

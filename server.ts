@@ -153,6 +153,26 @@ async function resolveCallerKey(req: express.Request): Promise<{ ok: boolean; ke
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+  const appBaseUrl = process.env.APP_BASE_URL?.trim();
+  const allowedApiOrigin = appBaseUrl ? new URL(appBaseUrl).origin : null;
+  app.use('/api', (req, res, next) => {
+    const origin = req.get('Origin');
+    if (origin && origin === allowedApiOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.vary('Origin');
+    }
+    if (req.method === 'OPTIONS') {
+      if (!origin || !allowedApiOrigin || origin !== allowedApiOrigin) {
+        res.status(403).json({ error: 'Origin not allowed.' });
+        return;
+      }
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
   registerStripeWebhookRoute(app);
   app.use(express.json({ limit: '1mb' }));
   registerBillingRoutes(app);

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, WarningCircle } from '@phosphor-icons/react';
+import { apiUrl } from '../../lib/paths.ts';
 import {
   disconnectTikTok,
   getTikTokConfig,
@@ -277,7 +278,7 @@ export function TikTokPostDialog({
 
   const connectTikTok = () => {
     const popup = window.open(
-      '/api/tiktok/connect',
+      apiUrl('/api/tiktok/connect'),
       'mvs-tiktok-oauth',
       'popup,width=520,height=720'
     );

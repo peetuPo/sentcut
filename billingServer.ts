@@ -158,7 +158,6 @@ async function getStripePrice(stripe: Stripe, priceId: string) {
   }
 
   return {
-    productName: product.name,
     amountMinor,
     currency: price.currency,
     interval: price.recurring.interval,
@@ -350,7 +349,7 @@ export function registerBillingRoutes(app: express.Express): void {
         cancel_url: `${config.appBaseUrl}/?billing=cancel`,
       });
       if (!session.url) throw new BillingRouteError('Stripe did not return a checkout URL.', 502);
-      res.json({ url: session.url, productName: price.productName });
+      res.json({ url: session.url });
     } catch (error) {
       routeError(res, error, 'Could not create a Stripe Checkout session.');
     }

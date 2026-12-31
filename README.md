@@ -35,9 +35,11 @@ custom domain; update that setting if you switch to a project Pages URL.
 
 GitHub Pages only serves static files; it does not run this project's Express server.
 Features that depend on server routes—including AI voice generation, Stripe billing, and
-account deletion—will not work on Pages alone. Host the Express server separately and use a
-hosting setup that routes the frontend's `/api/*` requests to that server, or deploy the full
-application to a platform that supports both the frontend and server.
+account deletion—will not work on Pages alone. Host the Express server separately, then set the
+repository Actions variable `VITE_API_BASE_URL` to its public origin (for example,
+`https://api.example.com`). The API server's `APP_BASE_URL` must be the frontend origin
+(`https://www.sentcut.com`); the server uses it to allow browser API requests only from the site.
+If a same-origin reverse proxy routes `/api/*` to Express, leave `VITE_API_BASE_URL` unset instead.
 
 ## Account setup and deletion
 

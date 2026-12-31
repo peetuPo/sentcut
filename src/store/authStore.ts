@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { apiUrl } from '../lib/paths.ts';
 import { isSupabaseConfigured, supabase } from '../lib/supabase.ts';
 
 export type AuthMode = 'supabase' | 'local';
@@ -228,7 +229,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const accessToken = data.session?.access_token;
       if (!accessToken) throw new Error('Sign in again before deleting your account.');
 
-      const response = await fetch('/api/account/delete', {
+      const response = await fetch(apiUrl('/api/account/delete'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}` },
       });

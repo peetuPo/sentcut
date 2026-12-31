@@ -62,7 +62,7 @@ export function BillingGate({ children }: BillingGateProps) {
             `${url.pathname}${url.search}${url.hash}`
           );
           if (nextStatus.hasAccess && !successToastShown) {
-            showToast('Your subscription is active. Welcome to Sentcut Pro.');
+            showToast('Your subscription is active.');
             successToastShown = true;
           } else if (!nextStatus.hasAccess && confirmationError) {
             setError(confirmationError);
@@ -126,7 +126,6 @@ export function BillingGate({ children }: BillingGateProps) {
         </Button>
       </header>
       <section className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center py-10">
-        <p className="text-[11px] text-[#8E8E93]">sentcut pro</p>
         <h1 className="mt-2 text-[28px] font-medium tracking-[-0.035em] text-white">
           {status?.needsPaymentAction ? 'Update your payment details' : 'Start your subscription'}
         </h1>
@@ -138,8 +137,7 @@ export function BillingGate({ children }: BillingGateProps) {
 
         {status && !status.needsPaymentAction && (
           <div className="mt-7">
-            <p className="text-[17px] font-medium text-white">{status.price.productName}</p>
-            <p className="mt-1 text-[13px] text-[#A2A2A8]">
+            <p className="text-[17px] font-medium text-[#A2A2A8]">
               {formatBillingPrice(status.price)} / {formatBillingInterval(status.price)}
             </p>
             {status.trialDays > 0 ? (

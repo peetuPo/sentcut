@@ -1,3 +1,5 @@
+import { apiUrl } from './paths.ts';
+
 export interface TikTokIntegrationStatus {
   configured: boolean;
   connected: boolean;
@@ -63,7 +65,7 @@ export interface TikTokPostStatus {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetch(apiUrl(url), {
     credentials: 'same-origin',
     ...init,
   });

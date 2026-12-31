@@ -1,14 +1,14 @@
 # Stripe subscription setup
 
-Sentcut uses a recurring Stripe Price for one Pro subscription. The app reads the product name,
-amount, currency and billing interval from Stripe, offers a seven-day trial to a customer's first
+Sentcut uses a recurring Stripe Price for its subscription. The app reads the amount, currency and
+billing interval from Stripe, offers a seven-day trial to a customer's first
 subscription, and grants cloud editor access only while the subscription is `trialing` or `active`.
 Canceling in the Stripe customer portal ends access immediately.
 
 ## 1. Create the product and recurring price
 
 1. In Stripe Dashboard, use **Test mode** while setting up.
-2. Open **Product catalog** and create a product, for example **Sentcut Pro**.
+2. Open **Product catalog** and create a product.
 3. Add one recurring price. Choose the amount, currency, and billing interval you want to sell.
 4. Save the price and copy its Price ID (it starts with `price_`). The app reads the current price
    details directly from this Stripe Price; do not use a Payment Link URL here.
@@ -44,8 +44,12 @@ server. Never put Stripe secret keys, webhook secrets, or the Supabase service-r
 `VITE_` variable or browser code.
 
 Sentcut's Express server must be publicly reachable in production; the Stripe webhook cannot be
-handled by a static-only deployment. Set `APP_BASE_URL` to the exact public site origin, for
-example `https://sentcut.example`.
+handled by a static-only deployment. Set `APP_BASE_URL` on the Express server to the exact public
+frontend origin, such as `https://www.sentcut.com`. If the server is hosted on a different origin
+from the GitHub Pages frontend, add a repository Actions variable named `VITE_API_BASE_URL` with
+the Express server's public origin, such as `https://api.example.com`. The frontend sends its
+`/api/*` requests there, and the server permits cross-origin requests only from `APP_BASE_URL`.
+For a same-origin reverse proxy, leave `VITE_API_BASE_URL` unset.
 
 ## 5. Forward test webhooks locally
 

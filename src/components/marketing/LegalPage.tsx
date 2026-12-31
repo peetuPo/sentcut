@@ -237,7 +237,7 @@ function TermsOfService() {
           with the rules of any platform where you publish them.
         </p>
         <p className={paragraphClass}>
-          Sentcut Pro is a recurring subscription billed through Stripe. The price, billing
+          The subscription is billed through Stripe. The price, billing
           interval and trial length are shown before checkout. After the 7-day free trial, the
           subscription renews automatically and Stripe charges the payment method on file for each
           billing period until you cancel. You can manage or cancel your subscription in account

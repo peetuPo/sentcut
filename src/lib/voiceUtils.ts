@@ -1,5 +1,6 @@
 import { compileTimeline, type CompileOptions } from '../engine/compiler.ts';
 import { supabase } from './supabase.ts';
+import { apiUrl } from './paths.ts';
 import type {
   ChatScript,
   ProjectRecord,
@@ -208,7 +209,7 @@ async function getTtsHeaders(): Promise<Record<string, string>> {
 }
 
 export async function requestTtsVoices(signal?: AbortSignal): Promise<TtsVoiceOption[]> {
-  const res = await fetch('/api/tts/voices', {
+  const res = await fetch(apiUrl('/api/tts/voices'), {
     headers: await getTtsHeaders(),
     signal,
   });
@@ -235,7 +236,7 @@ export async function requestTtsAudio(params: {
   tone?: string;
   signal?: AbortSignal;
 }): Promise<{ audioBase64: string; mimeType: string; model: string }> {
-  const res = await fetch('/api/tts', {
+  const res = await fetch(apiUrl('/api/tts'), {
     method: 'POST',
     headers: await getTtsHeaders(),
     signal: params.signal,

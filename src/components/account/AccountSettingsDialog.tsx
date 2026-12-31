@@ -283,7 +283,7 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
               ) : billingStatus ? (
                 <>
                   <p className="mt-2 text-[11px] text-[#A2A2A8]">
-                    {billingStatus.price.productName} · {formatBillingPrice(billingStatus.price)} /{' '}
+                    {formatBillingPrice(billingStatus.price)} /{' '}
                     {formatBillingInterval(billingStatus.price)}
                   </p>
                   <p className="mt-1 text-[11px] text-[#8E8E93]">
@@ -397,7 +397,7 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
             <p className="mt-1 text-[11px] leading-5 text-[#8E8E93]">
               {isLocal
                 ? 'This permanently removes this browser’s local projects, media and settings.'
-                : 'This permanently deletes your account and associated cloud records and files. Any active Sentcut Pro subscription will be canceled immediately. Sentcut will also clear local project and media data in this browser. Local data on other browsers or devices cannot be erased remotely.'}
+                : 'This permanently deletes your account and associated cloud records and files. Any active subscription will be canceled immediately. Sentcut will also clear local project and media data in this browser. Local data on other browsers or devices cannot be erased remotely.'}
             </p>
             {!deleteConfirmOpen && (
               <Button
