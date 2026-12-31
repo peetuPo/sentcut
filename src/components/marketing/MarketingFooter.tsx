@@ -54,21 +54,19 @@ export function MarketingFooter({
           )}
         </div>
       )}
-      <div className="flex flex-col gap-4 border-t border-white/[0.08] py-5 text-[11px] text-[#77777E] sm:flex-row sm:items-center sm:justify-between">
-        <span>sentcut · helsinki, finland</span>
-        <div className="flex flex-col gap-4 sm:items-end">
-          <nav aria-label="legal" className="flex flex-wrap gap-x-5 gap-y-2">
-            <a href={routeUrl('privacy')} target="_blank" rel="noopener" className="hover:text-white">
-              privacy
-            </a>
-            <a href={routeUrl('terms')} target="_blank" rel="noopener" className="hover:text-white">
-              terms
-            </a>
-            <a href={routeUrl('contact')} className="hover:text-white">
-              contact
-            </a>
-          </nav>
-        </div>
+      <div className="flex flex-row items-center justify-between gap-3 border-t border-white/[0.08] py-5 text-[10px] text-[#77777E] sm:text-[11px]">
+        <span className="shrink-0 whitespace-nowrap">sentcut · helsinki, finland</span>
+        <nav aria-label="legal" className="flex shrink-0 flex-nowrap items-center gap-x-3 sm:gap-x-5">
+          <a href={routeUrl('privacy')} target="_blank" rel="noopener" className="whitespace-nowrap hover:text-white">
+            privacy
+          </a>
+          <a href={routeUrl('terms')} target="_blank" rel="noopener" className="whitespace-nowrap hover:text-white">
+            terms
+          </a>
+          <a href={routeUrl('contact')} className="whitespace-nowrap hover:text-white">
+            contact
+          </a>
+        </nav>
       </div>
     </footer>
   );

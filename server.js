@@ -278,16 +278,39 @@ async function getStripePrice(stripe, priceId) {
     throw new BillingRouteError("The configured Stripe Price has an invalid amount.", 503);
   }
   return {
-    productName: product.name,
     amountMinor,
     currency: price.currency,
     interval: price.recurring.interval,
     intervalCount: price.recurring.interval_count
   };
 }
+function subscriptionProfilePatch(subscription) {
+  const customerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
+  const periodEndUnix = Math.max(
+    0,
+    ...subscription.items.data.map((item) => item.current_period_end)
+  );
+  return {
+    plan: subscription.status === "active" || subscription.status === "trialing" ? "pro" : "free",
+    stripe_customer_id: customerId,
+    stripe_subscription_id: subscription.id,
+    subscription_status: subscription.status,
+    subscription_current_period_end: periodEndUnix ? new Date(periodEndUnix * 1e3).toISOString() : null
+  };
+}
 async function getSubscriptionStatus(stripe, userId) {
   const config = readStripeConfig();
-  const profile = await getProfile(userId);
+  let profile = await getProfile(userId);
+  if (profile.stripe_subscription_id) {
+    const latestSubscription = await stripe.subscriptions.retrieve(profile.stripe_subscription_id);
+    const latestProfile = subscriptionProfilePatch(latestSubscription);
+    const profilePeriodEnd = profile.subscription_current_period_end ? Date.parse(profile.subscription_current_period_end) : null;
+    const latestPeriodEnd = latestProfile.subscription_current_period_end ? Date.parse(latestProfile.subscription_current_period_end) : null;
+    if (profile.plan !== latestProfile.plan || profile.stripe_customer_id !== latestProfile.stripe_customer_id || profile.stripe_subscription_id !== latestProfile.stripe_subscription_id || profile.subscription_status !== latestProfile.subscription_status || profilePeriodEnd !== latestPeriodEnd) {
+      await updateProfileForSubscription(stripe, latestSubscription, userId);
+      profile = await getProfile(userId);
+    }
+  }
   const price = await getStripePrice(stripe, config.priceId);
   const subscriptionActive = profile.plan === "pro" && (profile.subscription_status === "active" || profile.subscription_status === "trialing");
   const needsPaymentAction = ["past_due", "unpaid", "incomplete", "paused"].includes(
@@ -305,27 +328,14 @@ async function getSubscriptionStatus(stripe, userId) {
   };
 }
 async function updateProfileForSubscription(stripe, subscription, fallbackUserId) {
-  const customerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
-  const userId = subscription.metadata.supabase_user_id || fallbackUserId;
-  const periodEndUnix = Math.max(
-    0,
-    ...subscription.items.data.map((item) => item.current_period_end)
-  );
-  const periodEnd = periodEndUnix ? new Date(periodEndUnix * 1e3).toISOString() : null;
-  const hasAccess = subscription.status === "active" || subscription.status === "trialing";
+  const userId = fallbackUserId || subscription.metadata.supabase_user_id;
+  const patch = subscriptionProfilePatch(subscription);
   const admin = getAdminClient();
-  const patch = {
-    plan: hasAccess ? "pro" : "free",
-    stripe_customer_id: customerId,
-    stripe_subscription_id: subscription.id,
-    subscription_status: subscription.status,
-    subscription_current_period_end: periodEnd
-  };
-  const result = userId ? await admin.from("profiles").update(patch).eq("id", userId).select("id").maybeSingle() : await admin.from("profiles").update(patch).eq("stripe_customer_id", customerId).select("id").maybeSingle();
+  const result = userId ? await admin.from("profiles").update(patch).eq("id", userId).select("id").maybeSingle() : await admin.from("profiles").update(patch).eq("stripe_customer_id", patch.stripe_customer_id).select("id").maybeSingle();
   if (result.error) throw new Error("Could not sync the Stripe subscription to the account.");
   if (!result.data) {
     if (subscription.status !== "canceled" && subscription.status !== "incomplete_expired") {
-      await stripe.subscriptions.cancel(subscription.id);
+      throw new Error("Could not find the account profile for the Stripe subscription.");
     }
     return;
   }
@@ -373,9 +383,11 @@ function registerStripeWebhookRoute(app) {
             );
           }
         } else if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted" || event.type === "customer.subscription.paused" || event.type === "customer.subscription.resumed") {
+          const eventSubscription = event.data.object;
+          const latestSubscription = await stripe.subscriptions.retrieve(eventSubscription.id);
           await updateProfileForSubscription(
             stripe,
-            event.data.object
+            latestSubscription
           );
         }
         res.json({ received: true });
@@ -415,6 +427,7 @@ function registerBillingRoutes(app) {
       const trialDays = profile.stripe_customer_id ? 0 : config.trialDays;
       const session = await stripe.checkout.sessions.create({
         mode: "subscription",
+        allow_promotion_codes: true,
         line_items: [{ price: config.priceId, quantity: 1 }],
         ...profile.stripe_customer_id ? { customer: profile.stripe_customer_id } : { customer_email: user.email },
         client_reference_id: user.id,
@@ -428,7 +441,7 @@ function registerBillingRoutes(app) {
         cancel_url: `${config.appBaseUrl}/?billing=cancel`
       });
       if (!session.url) throw new BillingRouteError("Stripe did not return a checkout URL.", 502);
-      res.json({ url: session.url, productName: price.productName });
+      res.json({ url: session.url });
     } catch (error) {
       routeError(res, error, "Could not create a Stripe Checkout session.");
     }
@@ -1353,6 +1366,26 @@ async function resolveCallerKey(req) {
 async function startServer() {
   const app = express3();
   app.set("trust proxy", 1);
+  const appBaseUrl = process.env.APP_BASE_URL?.trim();
+  const allowedApiOrigin = appBaseUrl ? new URL(appBaseUrl).origin : null;
+  app.use("/api", (req, res, next) => {
+    const origin = req.get("Origin");
+    if (origin && origin === allowedApiOrigin) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      res.vary("Origin");
+    }
+    if (req.method === "OPTIONS") {
+      if (!origin || !allowedApiOrigin || origin !== allowedApiOrigin) {
+        res.status(403).json({ error: "Origin not allowed." });
+        return;
+      }
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
   registerStripeWebhookRoute(app);
   app.use(express3.json({ limit: "1mb" }));
   registerBillingRoutes(app);
