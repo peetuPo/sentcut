@@ -14,7 +14,7 @@ import { LeftRail } from './LeftRail.tsx';
 import { PreviewStage } from './PreviewStage.tsx';
 import { TimelinePanel } from './TimelinePanel.tsx';
 import { TopBar } from './TopBar.tsx';
-import { AccountSettingsDialog } from '../account/AccountSettingsDialog.tsx';
+import { AccountSettingsView } from '../account/AccountSettingsView.tsx';
 
 interface EditorViewProps {
   onBackToProjects: () => void;
@@ -94,6 +94,8 @@ export function EditorView({ onBackToProjects }: EditorViewProps) {
   // Global editor keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (accountSettingsOpen) return;
+
       const target = event.target as HTMLElement | null;
       const isEditable =
         target &&
@@ -209,10 +211,20 @@ export function EditorView({ onBackToProjects }: EditorViewProps) {
     duplicateSelected,
     deleteSelected,
     clearSelection,
+    accountSettingsOpen,
     shortcutsOpen,
     conflictOpen,
     exportOpen,
   ]);
+
+  if (accountSettingsOpen && user) {
+    return (
+      <AccountSettingsView
+        onBack={() => setAccountSettingsOpen(false)}
+        backLabel="Back to editor"
+      />
+    );
+  }
 
   if (!project) return null;
 
@@ -348,11 +360,6 @@ export function EditorView({ onBackToProjects }: EditorViewProps) {
           </section>
         </div>
       )}
-
-      <AccountSettingsDialog
-        open={accountSettingsOpen && Boolean(user)}
-        onClose={() => setAccountSettingsOpen(false)}
-      />
 
       {/* Keyboard shortcuts dialog */}
       <Dialog

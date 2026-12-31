@@ -22,7 +22,7 @@ import type { MediaItem } from '../../types/media.ts';
 import type { ProjectRecord } from '../../types/project.ts';
 import { Button } from '../ui/Button.tsx';
 import { IconButton } from '../ui/IconButton.tsx';
-import { AccountSettingsDialog } from '../account/AccountSettingsDialog.tsx';
+import { AccountSettingsView } from '../account/AccountSettingsView.tsx';
 
 function ProjectThumbnail({
   project,
@@ -259,6 +259,15 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
     }
   };
 
+  if (accountSettingsOpen) {
+    return (
+      <AccountSettingsView
+        onBack={() => setAccountSettingsOpen(false)}
+        backLabel="Back to projects"
+      />
+    );
+  }
+
   return (
     <div className="flex h-full w-full flex-col bg-[#0B0B0C]">
       {/* Top bar (44px) */}
@@ -472,10 +481,6 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
           )}
         </div>
       </main>
-      <AccountSettingsDialog
-        open={accountSettingsOpen}
-        onClose={() => setAccountSettingsOpen(false)}
-      />
     </div>
   );
 }
