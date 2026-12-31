@@ -22,9 +22,11 @@ Canceling in the Stripe customer portal ends access immediately.
 
 ## 3. Apply the Supabase migration
 
-In the Supabase SQL Editor, apply `supabase/migrations/0004_stripe_billing.sql`. For a new Supabase
-project, apply migrations `0001` through `0004` in order. The migration stores Stripe IDs/status
-and keeps billing fields writable only by the server's service-role client.
+In the Supabase SQL Editor, apply `supabase/migrations/0004_stripe_billing.sql`, then
+`supabase/migrations/0005_service_role_billing_sync.sql`. For a new Supabase project, apply
+migrations `0001` through `0005` in order. The latest migration checks the verified JWT role using
+Supabase's `auth.role()` helper, allowing the server's service-role client to sync billing fields
+while keeping those fields protected from user sessions.
 
 ## 4. Configure server environment variables
 
