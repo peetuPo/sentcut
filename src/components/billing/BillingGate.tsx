@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { Leaf } from '@phosphor-icons/react';
 import { useToastStore } from '../../store/toastStore.ts';
 import { useAuthStore } from '../../store/authStore.ts';
 import {
@@ -153,9 +154,13 @@ export function BillingGate({ children }: BillingGateProps) {
           </div>
         )}
 
-        <p className="mt-5 text-[12px] leading-5 text-[#A2A2A8]">
-          sentcut will contribute <strong className="font-semibold text-white">1.5% of your subscription</strong>{' '}
-          to removing CO₂ from the atmosphere.
+        <p className="mt-5 flex items-start gap-2 text-[12px] leading-5 text-[#A2A2A8]">
+          <Leaf size={17} weight="fill" className="mt-0.5 shrink-0 text-[#72C78A]" aria-hidden="true" />
+          <span>
+            sentcut will contribute{' '}
+            <strong className="font-semibold text-white">1.5% of your subscription</strong> to
+            removing CO₂ from the atmosphere.
+          </span>
         </p>
 
         {error && (

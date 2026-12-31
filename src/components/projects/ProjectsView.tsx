@@ -322,8 +322,8 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
       </header>
 
       {/* Main grid */}
-      <main className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-[1200px]">
+      <main className="min-h-0 flex-1 overflow-y-auto p-6">
+        <div className="mx-auto flex h-full w-full max-w-[1200px] flex-col">
           {loading ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, i) => (
@@ -348,7 +348,7 @@ export function ProjectsView({ onOpenProject }: ProjectsViewProps) {
               </Button>
             </div>
           ) : filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-[10px] bg-[#141416] px-6 py-20 text-center">
+            <div className="flex flex-1 flex-col items-center justify-center px-6 py-20 text-center">
               <VideoCamera size={24} className="text-[#55555A]" />
               <p className="mt-3 text-[13px] font-medium text-[#F2F2F3]">
                 {query.trim() ? 'No matching projects' : 'No projects yet'}

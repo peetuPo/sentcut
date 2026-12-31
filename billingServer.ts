@@ -359,6 +359,7 @@ export function registerBillingRoutes(app: express.Express): void {
       const trialDays = profile.stripe_customer_id ? 0 : config.trialDays;
       const session = await stripe.checkout.sessions.create({
         mode: 'subscription',
+        allow_promotion_codes: true,
         line_items: [{ price: config.priceId, quantity: 1 }],
         ...(profile.stripe_customer_id
           ? { customer: profile.stripe_customer_id }

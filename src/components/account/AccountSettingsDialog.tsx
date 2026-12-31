@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { UserCircle } from '@phosphor-icons/react';
 import { useAuthStore } from '../../store/authStore.ts';
 import { clearCurrentBrowserAccountData } from '../../lib/accountData.ts';
 import {
@@ -232,7 +233,7 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
       onClose={() => {
         if (!closeBlocked) onClose();
       }}
-      widthClass="max-w-[480px]"
+      widthClass="max-w-[520px]"
       closeOnEscape={!closeBlocked}
       closeOnBackdrop={!closeBlocked}
     >
@@ -262,62 +263,78 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
           Your account is no longer signed in. Close this window and return to the home page.
         </p>
       ) : (
-        <div className="max-h-[70vh] space-y-5 overflow-y-auto pr-1">
-          <section>
-            <p className="text-[11px] text-[#8E8E93]">
-              {isLocal ? 'Local workspace · stored in this browser' : user.email}
-            </p>
-            {isLocal && (
-              <p className="mt-2 text-[12px] leading-5 text-[#A2A2A8]">
-                This workspace has no account credentials. Projects and uploaded media are kept in
-                this browser.
+        <div className="max-h-[70vh] min-w-0 space-y-4 overflow-x-hidden overflow-y-auto pr-1">
+          <section className="flex min-w-0 items-start gap-3 rounded-[8px] border border-[#29292E] bg-[#19191C] p-3">
+            <UserCircle size={20} className="mt-0.5 shrink-0 text-[#A2A2A8]" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="break-all text-[12px] font-medium text-[#E7E7E9]">
+                {isLocal ? 'Local workspace' : user.email}
               </p>
-            )}
+              {isLocal && (
+                <p className="mt-1 text-[11px] text-[#8E8E93]">Stored in this browser</p>
+              )}
+              {isLocal && (
+                <p className="mt-2 text-[12px] leading-5 text-[#A2A2A8]">
+                  This workspace has no account credentials. Projects and uploaded media are kept in
+                  this browser.
+                </p>
+              )}
+            </div>
           </section>
 
           {!isLocal && (
-            <section className="border-t border-[#29292E] pt-4">
-              <h3 className="text-[12px] font-medium text-[#E7E7E9]">Subscription</h3>
-              {billingLoading ? (
-                <p className="mt-2 text-[11px] text-[#8E8E93]">Loading subscription…</p>
-              ) : billingStatus ? (
-                <>
-                  <p className="mt-2 text-[11px] text-[#A2A2A8]">
-                    {formatBillingPrice(billingStatus.price)} /{' '}
-                    {formatBillingInterval(billingStatus.price)}
-                  </p>
-                  <p className="mt-1 text-[11px] text-[#8E8E93]">
-                    {billingStatus.hasAccess
-                      ? billingStatus.subscriptionStatus === 'trialing'
-                        ? `Free trial${billingStatus.currentPeriodEnd ? ` ends ${new Date(billingStatus.currentPeriodEnd).toLocaleDateString()}` : ''}.`
-                        : 'Subscription active.'
-                      : 'No active subscription.'}
-                  </p>
-                </>
-              ) : null}
-              {billingError && (
-                <p role="alert" className="mt-2 text-[11px] leading-5 text-[#E88A8A]">
-                  {billingError}
-                </p>
-              )}
-              <Button
-                variant="secondary"
-                className="mt-3"
-                disabled={billingLoading || billingBusy || !billingStatus}
-                onClick={() => void handleBillingAction()}
-              >
-                {billingBusy
-                  ? 'Opening Stripe…'
-                  : billingStatus?.hasAccess
-                  ? 'Manage subscription'
-                  : 'Start subscription'}
-              </Button>
+            <section className="min-w-0 rounded-[8px] border border-[#29292E] bg-[#19191C] p-3">
+              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <h3 className="text-[12px] font-medium text-[#E7E7E9]">Subscription</h3>
+                  {billingLoading ? (
+                    <p className="mt-2 text-[11px] text-[#8E8E93]">Loading subscription…</p>
+                  ) : billingStatus ? (
+                    <>
+                      <p className="mt-2 text-[11px] text-[#A2A2A8]">
+                        {formatBillingPrice(billingStatus.price)} /{' '}
+                        {formatBillingInterval(billingStatus.price)}
+                      </p>
+                      <p className="mt-1 text-[11px] text-[#8E8E93]">
+                        {billingStatus.hasAccess
+                          ? billingStatus.subscriptionStatus === 'trialing'
+                            ? `Free trial${billingStatus.currentPeriodEnd ? ` ends ${new Date(billingStatus.currentPeriodEnd).toLocaleDateString()}` : ''}.`
+                            : 'Subscription active.'
+                          : 'No active subscription.'}
+                      </p>
+                    </>
+                  ) : null}
+                  {billingError && (
+                    <p
+                      role="alert"
+                      className="mt-2 break-words text-[11px] leading-5 text-[#E88A8A]"
+                    >
+                      {billingError}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  variant="secondary"
+                  className="shrink-0"
+                  disabled={billingLoading || billingBusy || !billingStatus}
+                  onClick={() => void handleBillingAction()}
+                >
+                  {billingBusy
+                    ? 'Opening Stripe…'
+                    : billingStatus?.hasAccess
+                      ? 'Manage subscription'
+                      : 'Start subscription'}
+                </Button>
+              </div>
             </section>
           )}
 
           {!isLocal && (
             <>
-              <form onSubmit={(event) => void handleProfileSave(event)} className="space-y-2">
+              <form
+                onSubmit={(event) => void handleProfileSave(event)}
+                className="min-w-0 space-y-2 rounded-[8px] border border-[#29292E] bg-[#19191C] p-3"
+              >
                 <label className="block text-[11px] text-[#8E8E93]" htmlFor="account-display-name">
                   Display name
                 </label>
@@ -326,14 +343,17 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
                   autoComplete="name"
                   value={displayName}
                   onChange={(event) => setDisplayName(event.target.value)}
-                  className="h-[34px] w-full rounded-[6px] bg-[#1C1C1F] px-2.5 text-[12px] text-[#F2F2F3] ring-1 ring-[#2C2C31] focus:outline-none focus:ring-[#65656C]"
+                  className="box-border h-[36px] w-full min-w-0 max-w-full rounded-[6px] bg-[#1C1C1F] px-2.5 text-[12px] text-[#F2F2F3] ring-1 ring-[#2C2C31] focus:outline-none focus:ring-[#65656C]"
                 />
                 <Button type="submit" variant="secondary" disabled={loading}>
                   Save name
                 </Button>
               </form>
 
-              <form onSubmit={(event) => void handleEmailSave(event)} className="space-y-2">
+              <form
+                onSubmit={(event) => void handleEmailSave(event)}
+                className="min-w-0 space-y-2 rounded-[8px] border border-[#29292E] bg-[#19191C] p-3"
+              >
                 <label className="block text-[11px] text-[#8E8E93]" htmlFor="account-email">
                   Email address
                 </label>
@@ -344,14 +364,17 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
                   required
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  className="h-[34px] w-full rounded-[6px] bg-[#1C1C1F] px-2.5 text-[12px] text-[#F2F2F3] ring-1 ring-[#2C2C31] focus:outline-none focus:ring-[#65656C]"
+                  className="box-border h-[36px] w-full min-w-0 max-w-full rounded-[6px] bg-[#1C1C1F] px-2.5 text-[12px] text-[#F2F2F3] ring-1 ring-[#2C2C31] focus:outline-none focus:ring-[#65656C]"
                 />
                 <Button type="submit" variant="secondary" disabled={loading}>
                   Change email
                 </Button>
               </form>
 
-              <form onSubmit={(event) => void handlePasswordSave(event)} className="space-y-2">
+              <form
+                onSubmit={(event) => void handlePasswordSave(event)}
+                className="min-w-0 space-y-2 rounded-[8px] border border-[#29292E] bg-[#19191C] p-3"
+              >
                 <label className="block text-[11px] text-[#8E8E93]" htmlFor="account-password">
                   New password
                 </label>
@@ -361,7 +384,7 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
                   autoComplete="new-password"
                   value={newPassword}
                   onChange={(event) => setNewPassword(event.target.value)}
-                  className="h-[34px] w-full rounded-[6px] bg-[#1C1C1F] px-2.5 text-[12px] text-[#F2F2F3] ring-1 ring-[#2C2C31] focus:outline-none focus:ring-[#65656C]"
+                  className="box-border h-[36px] w-full min-w-0 max-w-full rounded-[6px] bg-[#1C1C1F] px-2.5 text-[12px] text-[#F2F2F3] ring-1 ring-[#2C2C31] focus:outline-none focus:ring-[#65656C]"
                 />
                 <input
                   type="password"
@@ -370,7 +393,7 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
                   placeholder="Confirm new password"
                   value={passwordConfirmation}
                   onChange={(event) => setPasswordConfirmation(event.target.value)}
-                  className="h-[34px] w-full rounded-[6px] bg-[#1C1C1F] px-2.5 text-[12px] text-[#F2F2F3] placeholder-[#696970] ring-1 ring-[#2C2C31] focus:outline-none focus:ring-[#65656C]"
+                  className="box-border h-[36px] w-full min-w-0 max-w-full rounded-[6px] bg-[#1C1C1F] px-2.5 text-[12px] text-[#F2F2F3] placeholder-[#696970] ring-1 ring-[#2C2C31] focus:outline-none focus:ring-[#65656C]"
                 />
                 <Button type="submit" variant="secondary" disabled={loading}>
                   Update password
@@ -380,17 +403,23 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
           )}
 
           {notice && (
-            <p role="status" className="rounded-[6px] bg-[#1D2922] px-3 py-2 text-[11px] text-[#A6D9B6]">
+            <p
+              role="status"
+              className="break-words rounded-[6px] bg-[#1D2922] px-3 py-2 text-[11px] text-[#A6D9B6]"
+            >
               {notice}
             </p>
           )}
           {error && (
-            <p role="alert" className="rounded-[6px] bg-[rgba(200,75,75,0.14)] px-3 py-2 text-[11px] text-[#E88A8A]">
+            <p
+              role="alert"
+              className="break-words rounded-[6px] bg-[rgba(200,75,75,0.14)] px-3 py-2 text-[11px] text-[#E88A8A]"
+            >
               {error}
             </p>
           )}
 
-          <section className="border-t border-[#29292E] pt-4">
+          <section className="min-w-0 rounded-[8px] border border-[#3A2929] bg-[#191416] p-3">
             <h3 className="text-[12px] font-medium text-[#E7E7E9]">
               {isLocal ? 'Delete local workspace' : 'Delete account'}
             </h3>
@@ -412,7 +441,7 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
               </Button>
             )}
             {deleteConfirmOpen && (
-              <div className="mt-3 space-y-3 rounded-[6px] border border-[#3A2929] bg-[#191416] p-3">
+              <div className="mt-3 min-w-0 space-y-3 rounded-[6px] border border-[#453232] bg-[#141113] p-3">
                 <label className="block text-[11px] text-[#C4B0B0]" htmlFor="account-delete-confirm">
                   {isLocal ? 'Type DELETE to confirm' : 'Type your account email to confirm'}
                 </label>
@@ -421,7 +450,7 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
                   value={confirmText}
                   onChange={(event) => setConfirmText(event.target.value)}
                   autoComplete="off"
-                  className="h-[34px] w-full rounded-[6px] bg-[#0F0F11] px-2.5 text-[12px] text-[#F2F2F3] ring-1 ring-[#453232] focus:outline-none focus:ring-[#8A5555]"
+                  className="box-border h-[36px] w-full min-w-0 max-w-full rounded-[6px] bg-[#0F0F11] px-2.5 text-[12px] text-[#F2F2F3] ring-1 ring-[#453232] focus:outline-none focus:ring-[#8A5555]"
                 />
                 <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-5 text-[#A2A2A8]">
                   <input
@@ -433,7 +462,7 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
                   I understand this deletion is permanent and that other browsers and devices must
                   be cleared separately.
                 </label>
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <Button
                     variant="secondary"
                     disabled={deleteBusy}
@@ -457,8 +486,8 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
             )}
           </section>
 
-          <div className="flex items-center justify-between border-t border-[#29292E] pt-3">
-            <div className="flex gap-4 text-[10px] text-[#77777E]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#29292E] pt-3">
+            <div className="flex flex-wrap gap-4 text-[10px] text-[#77777E]">
               <a href={routeUrl('privacy')} target="_blank" rel="noopener" className="hover:text-white">
                 Privacy
               </a>

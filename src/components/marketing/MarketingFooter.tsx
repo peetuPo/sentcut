@@ -11,13 +11,27 @@ export function MarketingFooter({
   return (
     <footer className="mx-auto w-full max-w-[1160px] px-5 sm:px-8">
       {(showLogo || showCallToAction) && (
-        <div className="flex flex-col gap-8 py-12 sm:py-16 lg:flex-row lg:items-center lg:justify-between lg:gap-10">
+        <div
+          className={`flex flex-col gap-8 py-12 sm:py-16 ${
+            showCallToAction
+              ? 'lg:flex-row lg:items-center lg:justify-between lg:gap-10'
+              : 'items-center'
+          }`}
+        >
           {showLogo && (
-            <a href={APP_BASE_URL} aria-label="sentcut home" className="order-2 lg:order-1">
+            <a
+              href={APP_BASE_URL}
+              aria-label="sentcut home"
+              className={showCallToAction ? 'order-2 lg:order-1' : 'flex w-full justify-center'}
+            >
               <img
                 src={assetUrl('brand/sentcut-logo-white.svg')}
                 alt="sentcut"
-                className="w-[min(88vw,640px)] lg:w-[min(55vw,640px)]"
+                className={
+                  showCallToAction
+                    ? 'w-[min(88vw,640px)] lg:w-[min(55vw,640px)]'
+                    : 'w-[min(70vw,420px)]'
+                }
               />
             </a>
           )}

@@ -12,6 +12,9 @@ Canceling in the Stripe customer portal ends access immediately.
 3. Add one recurring price. Choose the amount, currency, and billing interval you want to sell.
 4. Save the price and copy its Price ID (it starts with `price_`). The app reads the current price
    details directly from this Stripe Price; do not use a Payment Link URL here.
+5. To offer discounts, create a coupon and one or more promotion codes for it in Stripe. Checkout
+   will show customers a field to enter an eligible code. Create and activate codes separately in
+   test and live mode as needed.
 
 ## 2. Configure the customer portal
 
