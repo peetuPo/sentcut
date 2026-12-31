@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { AuthView } from './components/auth/AuthView.tsx';
+import { BillingGate } from './components/billing/BillingGate.tsx';
 import { EditorView } from './components/editor/EditorView.tsx';
 import { ContactPage } from './components/marketing/ContactPage.tsx';
 import { LandingPage } from './components/marketing/LandingPage.tsx';
@@ -122,6 +123,14 @@ export default function App() {
           ) : (
             <LandingPage />
           )
+        ) : user.mode === 'supabase' ? (
+          <BillingGate>
+            {activeProject ? (
+              <EditorView onBackToProjects={handleCloseProject} />
+            ) : (
+              <ProjectsView onOpenProject={handleOpenProject} />
+            )}
+          </BillingGate>
         ) : activeProject ? (
           <EditorView onBackToProjects={handleCloseProject} />
         ) : (

@@ -1,6 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAuthStore } from '../../store/authStore.ts';
 import { clearCurrentBrowserAccountData } from '../../lib/accountData.ts';
+import {
+  createBillingPortalSession,
+  createCheckoutSession,
+  fetchBillingStatus,
+  formatBillingInterval,
+  formatBillingPrice,
+  type BillingStatus,
+} from '../../lib/billing.ts';
+import { routeUrl } from '../../lib/paths.ts';
 import { Button } from '../ui/Button.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 
@@ -29,6 +38,10 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
   const [deleteComplete, setDeleteComplete] = useState(false);
   const [localCleanupPending, setLocalCleanupPending] = useState(false);
   const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
+  const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null);
+  const [billingLoading, setBillingLoading] = useState(false);
+  const [billingBusy, setBillingBusy] = useState(false);
+  const [billingError, setBillingError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !user) return;
@@ -46,6 +59,36 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
     setLocalCleanupPending(false);
     setDeletingUserId(null);
   }, [open, user]);
+
+  useEffect(() => {
+    if (!open || user?.mode !== 'supabase') {
+      setBillingStatus(null);
+      setBillingError(null);
+      setBillingLoading(false);
+      return;
+    }
+
+    let mounted = true;
+    setBillingStatus(null);
+    setBillingLoading(true);
+    setBillingError(null);
+    void fetchBillingStatus()
+      .then((status) => {
+        if (mounted) setBillingStatus(status);
+      })
+      .catch((err) => {
+        if (mounted) {
+          setBillingError(err instanceof Error ? err.message : 'Could not load subscription status.');
+        }
+      })
+      .finally(() => {
+        if (mounted) setBillingLoading(false);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [open, user?.id, user?.mode]);
 
   const handleProfileSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -165,6 +208,20 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
     }
   };
 
+  const handleBillingAction = async () => {
+    setBillingError(null);
+    setBillingBusy(true);
+    try {
+      const url = billingStatus?.hasAccess
+        ? await createBillingPortalSession()
+        : await createCheckoutSession();
+      window.location.assign(url);
+    } catch (err) {
+      setBillingError(err instanceof Error ? err.message : 'Could not open Stripe billing.');
+      setBillingBusy(false);
+    }
+  };
+
   const isLocal = user?.mode === 'local';
   const closeBlocked = deleteBusy || (deleteComplete && localCleanupPending);
 
@@ -217,6 +274,46 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
               </p>
             )}
           </section>
+
+          {!isLocal && (
+            <section className="border-t border-[#29292E] pt-4">
+              <h3 className="text-[12px] font-medium text-[#E7E7E9]">Subscription</h3>
+              {billingLoading ? (
+                <p className="mt-2 text-[11px] text-[#8E8E93]">Loading subscription…</p>
+              ) : billingStatus ? (
+                <>
+                  <p className="mt-2 text-[11px] text-[#A2A2A8]">
+                    {billingStatus.price.productName} · {formatBillingPrice(billingStatus.price)} /{' '}
+                    {formatBillingInterval(billingStatus.price)}
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#8E8E93]">
+                    {billingStatus.hasAccess
+                      ? billingStatus.subscriptionStatus === 'trialing'
+                        ? `Free trial${billingStatus.currentPeriodEnd ? ` ends ${new Date(billingStatus.currentPeriodEnd).toLocaleDateString()}` : ''}.`
+                        : 'Subscription active.'
+                      : 'No active subscription.'}
+                  </p>
+                </>
+              ) : null}
+              {billingError && (
+                <p role="alert" className="mt-2 text-[11px] leading-5 text-[#E88A8A]">
+                  {billingError}
+                </p>
+              )}
+              <Button
+                variant="secondary"
+                className="mt-3"
+                disabled={billingLoading || billingBusy || !billingStatus}
+                onClick={() => void handleBillingAction()}
+              >
+                {billingBusy
+                  ? 'Opening Stripe…'
+                  : billingStatus?.hasAccess
+                  ? 'Manage subscription'
+                  : 'Start subscription'}
+              </Button>
+            </section>
+          )}
 
           {!isLocal && (
             <>
@@ -300,7 +397,7 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
             <p className="mt-1 text-[11px] leading-5 text-[#8E8E93]">
               {isLocal
                 ? 'This permanently removes this browser’s local projects, media and settings.'
-                : 'This permanently deletes your account and associated cloud records and files. Sentcut will also clear local project and media data in this browser. Local data on other browsers or devices cannot be erased remotely.'}
+                : 'This permanently deletes your account and associated cloud records and files. Any active Sentcut Pro subscription will be canceled immediately. Sentcut will also clear local project and media data in this browser. Local data on other browsers or devices cannot be erased remotely.'}
             </p>
             {!deleteConfirmOpen && (
               <Button
@@ -362,10 +459,10 @@ export function AccountSettingsDialog({ open, onClose }: AccountSettingsDialogPr
 
           <div className="flex items-center justify-between border-t border-[#29292E] pt-3">
             <div className="flex gap-4 text-[10px] text-[#77777E]">
-              <a href="/#/privacy" target="_blank" rel="noopener" className="hover:text-white">
+              <a href={routeUrl('privacy')} target="_blank" rel="noopener" className="hover:text-white">
                 Privacy
               </a>
-              <a href="/#/terms" target="_blank" rel="noopener" className="hover:text-white">
+              <a href={routeUrl('terms')} target="_blank" rel="noopener" className="hover:text-white">
                 Terms
               </a>
             </div>

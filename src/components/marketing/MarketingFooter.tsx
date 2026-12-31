@@ -1,4 +1,5 @@
 import { ArrowUpRight } from '@phosphor-icons/react';
+import { APP_BASE_URL, assetUrl, routeUrl } from '../../lib/paths.ts';
 
 export function MarketingFooter({
   showCallToAction = false,
@@ -12,9 +13,9 @@ export function MarketingFooter({
       {(showLogo || showCallToAction) && (
         <div className="flex flex-col gap-8 py-12 sm:py-16 lg:flex-row lg:items-center lg:justify-between lg:gap-10">
           {showLogo && (
-            <a href="/" aria-label="sentcut home">
+            <a href={APP_BASE_URL} aria-label="sentcut home">
               <img
-                src="/brand/sentcut-logo-white.svg"
+                src={assetUrl('brand/sentcut-logo-white.svg')}
                 alt="sentcut"
                 className="w-[min(88vw,640px)] lg:w-[min(55vw,640px)]"
               />
@@ -29,7 +30,7 @@ export function MarketingFooter({
                 turn it into your next post.
               </p>
               <a
-                href="#/signup"
+                href={routeUrl('signup')}
                 className="mt-7 inline-flex h-[44px] items-center gap-2 rounded-[6px] bg-[#F2F2F3] px-5 text-[13px] font-medium text-[#101012] transition-colors hover:bg-white"
               >
                 make your first video
@@ -43,13 +44,13 @@ export function MarketingFooter({
         <span>sentcut · helsinki, finland</span>
         <div className="flex flex-col gap-4 sm:items-end">
           <nav aria-label="legal" className="flex flex-wrap gap-x-5 gap-y-2">
-            <a href="/#/privacy" target="_blank" rel="noopener" className="hover:text-white">
+            <a href={routeUrl('privacy')} target="_blank" rel="noopener" className="hover:text-white">
               privacy
             </a>
-            <a href="/#/terms" target="_blank" rel="noopener" className="hover:text-white">
+            <a href={routeUrl('terms')} target="_blank" rel="noopener" className="hover:text-white">
               terms
             </a>
-            <a href="/#/contact" className="hover:text-white">
+            <a href={routeUrl('contact')} className="hover:text-white">
               contact
             </a>
           </nav>

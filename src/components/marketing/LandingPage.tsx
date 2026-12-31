@@ -5,6 +5,7 @@ import { CANVAS_DIMENSIONS } from '../../config/app.ts';
 import { compileTimeline, type CompiledTimeline } from '../../engine/compiler.ts';
 import { renderFrame } from '../../engine/renderFrame.ts';
 import { createDefaultSettings, createDefaultTimeline } from '../../lib/schemas.ts';
+import { APP_BASE_URL, assetUrl, routeUrl } from '../../lib/paths.ts';
 import { APPLE_MESSAGES_THEME } from '../../themes/appleMessages.ts';
 import type { ChatScript, ProjectRecord, ScriptItem } from '../../types/project.ts';
 import { HeroShowcase } from './HeroShowcase.tsx';
@@ -576,15 +577,15 @@ export function LandingPage() {
   return (
     <main className="h-full overflow-y-auto bg-[#0B0B0C] lowercase">
       <header className="mx-auto flex h-[68px] max-w-[1160px] items-center justify-between px-5 sm:px-8">
-        <a href="/" aria-label="sentcut home" className="inline-flex items-center">
+        <a href={APP_BASE_URL} aria-label="sentcut home" className="inline-flex items-center">
           <img
-            src="/brand/sentcut-logo-white.svg"
+            src={assetUrl('brand/sentcut-logo-white.svg')}
             alt="sentcut"
             className="h-[22px] w-auto"
           />
         </a>
         <a
-          href="#/signin"
+          href={routeUrl('signin')}
           className="px-2 py-2 text-[13px] text-[#B7B7BC] transition-colors hover:text-white"
         >
           sign in
@@ -607,7 +608,7 @@ export function LandingPage() {
             ai reads it out. you post it.
           </p>
           <a
-            href="#/signup"
+            href={routeUrl('signup')}
             className="mt-7 inline-flex h-[44px] items-center gap-2 rounded-[6px] bg-[#F2F2F3] px-5 text-[13px] font-medium text-[#101012] transition-colors hover:bg-white"
           >
             make your first video

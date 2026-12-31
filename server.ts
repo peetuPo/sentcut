@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { config as loadEnv } from 'dotenv';
 import { z } from 'zod';
 import { registerAccountRoutes } from './accountServer.ts';
+import { registerBillingRoutes, registerStripeWebhookRoute } from './billingServer.ts';
 import { registerTikTokRoutes } from './tiktokServer.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -152,7 +153,9 @@ async function resolveCallerKey(req: express.Request): Promise<{ ok: boolean; ke
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+  registerStripeWebhookRoute(app);
   app.use(express.json({ limit: '1mb' }));
+  registerBillingRoutes(app);
   registerAccountRoutes(app);
   registerTikTokRoutes(app);
 

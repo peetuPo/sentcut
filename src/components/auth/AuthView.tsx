@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import { UI_EASE } from '../../config/app.ts';
 import { isSupabaseConfigured } from '../../lib/supabase.ts';
+import { APP_BASE_URL, assetUrl, routeUrl } from '../../lib/paths.ts';
 import { useAuthStore } from '../../store/authStore.ts';
 import { Button } from '../ui/Button.tsx';
 import { HeroShowcase } from '../marketing/HeroShowcase.tsx';
@@ -85,10 +86,10 @@ export function AuthView({ initialMode = 'signin' }: AuthViewProps) {
       <div className="flex min-h-screen flex-col lg:flex-row">
         <section className="flex min-h-screen w-full flex-col px-4 sm:px-6 lg:w-1/2 lg:px-12">
           <header className="flex h-[64px] shrink-0 items-center justify-between">
-          <a href="/" aria-label="Sentcut home">
-            <img src="/brand/sentcut-logo-white.svg" alt="Sentcut" className="h-[22px] w-auto" />
+          <a href={APP_BASE_URL} aria-label="Sentcut home">
+            <img src={assetUrl('brand/sentcut-logo-white.svg')} alt="Sentcut" className="h-[22px] w-auto" />
           </a>
-          <a href="/" className="text-[12px] text-[#8E8E93] hover:text-white">
+          <a href={APP_BASE_URL} className="text-[12px] text-[#8E8E93] hover:text-white">
             Back to home
           </a>
           </header>
@@ -181,7 +182,7 @@ export function AuthView({ initialMode = 'signin' }: AuthViewProps) {
                   <span>
                     I agree to the{' '}
                     <a
-                      href="/#/terms"
+                      href={routeUrl('terms')}
                       target="_blank"
                       rel="noopener"
                       className="text-[#E7E7E9] underline"
@@ -191,7 +192,7 @@ export function AuthView({ initialMode = 'signin' }: AuthViewProps) {
                     </a>{' '}
                     and acknowledge the{' '}
                     <a
-                      href="/#/privacy"
+                      href={routeUrl('privacy')}
                       target="_blank"
                       rel="noopener"
                       className="text-[#E7E7E9] underline"
@@ -263,10 +264,10 @@ export function AuthView({ initialMode = 'signin' }: AuthViewProps) {
             </motion.div>
           </div>
           <footer className="flex justify-center gap-5 py-5 text-[11px] text-[#696970]">
-          <a href="/#/privacy" target="_blank" rel="noopener" className="hover:text-white">
+          <a href={routeUrl('privacy')} target="_blank" rel="noopener" className="hover:text-white">
             Privacy
           </a>
-          <a href="/#/terms" target="_blank" rel="noopener" className="hover:text-white">
+          <a href={routeUrl('terms')} target="_blank" rel="noopener" className="hover:text-white">
             Terms
           </a>
           </footer>

@@ -21,6 +21,23 @@ View your app in AI Studio: https://ai.studio/apps/b5e85696-44a0-4dce-9e8e-b9bbd
 
 Restart the server after changing environment variables.
 
+## Deploying the static site to GitHub Pages
+
+The repository includes a GitHub Actions workflow that builds the Vite frontend and deploys
+`dist/` to Pages when changes are pushed to `main`. In **Settings → Pages**, set the build
+and deployment source to **GitHub Actions**. If your default branch is not `main`, update the
+branch in `.github/workflows/deploy-pages.yml`.
+
+The build automatically uses a repository subpath for project Pages URLs
+(`owner.github.io/repository/`) and `/` for a `owner.github.io` user or organization site.
+For a custom domain, set `VITE_BASE_PATH` to `/` in the workflow environment.
+
+GitHub Pages only serves static files; it does not run this project's Express server.
+Features that depend on server routes—including AI voice generation, Stripe billing, and
+account deletion—will not work on Pages alone. Host the Express server separately and use a
+hosting setup that routes the frontend's `/api/*` requests to that server, or deploy the full
+application to a platform that supports both the frontend and server.
+
 ## Account setup and deletion
 
 Configure the public account service URL and anonymous key as `VITE_SUPABASE_URL` and

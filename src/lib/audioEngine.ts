@@ -4,8 +4,10 @@
  * real-time timeline audio clip playback with music ducking, and waveform peak extraction.
  */
 
-export const DEFAULT_SEND_SOUND_URL = '/assets/aistudio/iphone_send_sms_85b5760e.mp3';
-export const DEFAULT_RECEIVE_SOUND_URL = '/assets/aistudio/iphone_receive_sms_9050bc7f.mp3';
+import { assetUrl } from './paths.ts';
+
+export const DEFAULT_SEND_SOUND_URL = assetUrl('assets/aistudio/iphone_send_sms_85b5760e.mp3');
+export const DEFAULT_RECEIVE_SOUND_URL = assetUrl('assets/aistudio/iphone_receive_sms_9050bc7f.mp3');
 
 interface ActiveClipNode {
   source: AudioBufferSourceNode;

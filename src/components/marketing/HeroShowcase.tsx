@@ -1,3 +1,5 @@
+import { assetUrl } from '../../lib/paths.ts';
+
 interface HeroShowcaseProps {
   className?: string;
 }
@@ -15,13 +17,13 @@ export function HeroShowcase({
     <div className={className}>
       <div className="absolute inset-0">
         <img
-          src="/brand/landing-chat-dark.png"
+          src={assetUrl('brand/landing-chat-dark.png')}
           alt="dark chat-style video scene over a block-built game background"
           className="absolute left-[14%] top-[5%] z-10 w-[44%] rounded-[12px] drop-shadow-[0_24px_32px_rgba(0,0,0,0.45)] sm:left-[20%] sm:w-[36%]"
           style={{ ...imageFade, transform: 'rotate(-8deg)' }}
         />
         <img
-          src="/brand/landing-chat-light.png"
+          src={assetUrl('brand/landing-chat-light.png')}
           alt="light chat-style video scene over a block-built game background"
           className="absolute right-[12%] top-[17%] z-20 w-[44%] rounded-[12px] drop-shadow-[0_28px_40px_rgba(0,0,0,0.5)] sm:right-[20%] sm:w-[36%]"
           style={{ ...imageFade, transform: 'rotate(9deg)' }}

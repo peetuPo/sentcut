@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type express from 'express';
+import Stripe from 'stripe';
 
 const STORAGE_BUCKETS = ['media', 'voice-clips', 'thumbnails'] as const;
 const STORAGE_PAGE_SIZE = 1000;
@@ -142,6 +143,31 @@ export function registerAccountRoutes(app: express.Express): void {
       const adminClient = createClient(url, serviceRoleKey, {
         auth: { autoRefreshToken: false, persistSession: false },
       });
+
+      const { data: profile, error: profileError } = await adminClient
+        .from('profiles')
+        .select('stripe_subscription_id,subscription_status')
+        .eq('id', userId)
+        .maybeSingle();
+      if (profileError) throw new Error('Could not load account billing information.');
+      if (
+        profile?.stripe_subscription_id &&
+        profile.subscription_status !== 'canceled' &&
+        profile.subscription_status !== 'incomplete_expired'
+      ) {
+        const stripeKey = process.env.STRIPE_SECRET_KEY?.trim();
+        if (!stripeKey) {
+          throw new AccountRouteError(
+            'Could not cancel your subscription. Contact sentcut.support@gmail.com before deleting your account.',
+            503
+          );
+        }
+        const stripe = new Stripe(stripeKey);
+        const subscription = await stripe.subscriptions.retrieve(profile.stripe_subscription_id);
+        if (subscription.status !== 'canceled' && subscription.status !== 'incomplete_expired') {
+          await stripe.subscriptions.cancel(subscription.id);
+        }
+      }
 
       await removeAccountStorage(adminClient.storage, userId);
       const { error } = await adminClient.auth.admin.deleteUser(userId);

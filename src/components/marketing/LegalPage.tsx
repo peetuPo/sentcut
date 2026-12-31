@@ -1,5 +1,6 @@
 import { MarketingFooter } from './MarketingFooter.tsx';
 import { CopyableEmail } from './CopyableEmail.tsx';
+import { APP_BASE_URL, assetUrl, routeUrl } from '../../lib/paths.ts';
 
 type LegalKind = 'privacy' | 'terms';
 
@@ -45,6 +46,11 @@ function PrivacyPolicy() {
           session data, project layout preferences and temporary settings-copy data. If you contact
           support, we process the details you choose to send.
         </p>
+        <p className={paragraphClass}>
+          If you subscribe, Stripe processes your billing details and payment method. Sentcut
+          receives subscription status and related billing records, but does not store your full
+          payment card details.
+        </p>
       </section>
 
       <section className={sectionClass}>
@@ -57,9 +63,9 @@ function PrivacyPolicy() {
         </p>
         <p className={paragraphClass}>
           Information is shared only with service providers needed to operate authentication,
-          cloud storage, application hosting and voice generation, and when disclosure is required
-          by law or needed to protect the service and its users. Providers process information
-          under their own terms and privacy practices. See the{' '}
+          cloud storage, application hosting, voice generation and subscription payments, and when
+          disclosure is required by law or needed to protect the service and its users. Providers
+          process information under their own terms and privacy practices. See the{' '}
           <a
             className="text-[#E7E7E9] underline"
             href="https://supabase.com/privacy"
@@ -76,6 +82,15 @@ function PrivacyPolicy() {
             rel="noopener noreferrer"
           >
             Inworld AI privacy notice
+          </a>
+          , and{' '}
+          <a
+            className="text-[#E7E7E9] underline"
+            href="https://stripe.com/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Stripe privacy policy
           </a>
           .
         </p>
@@ -222,8 +237,11 @@ function TermsOfService() {
           with the rules of any platform where you publish them.
         </p>
         <p className={paragraphClass}>
-          Sentcut currently does not offer paid plans or process payments. If this changes, the
-          applicable pricing and payment terms will be presented before purchase.
+          Sentcut Pro is a recurring subscription billed through Stripe. The price, billing
+          interval and trial length are shown before checkout. After the 7-day free trial, the
+          subscription renews automatically and Stripe charges the payment method on file for each
+          billing period until you cancel. You can manage or cancel your subscription in account
+          settings. Cancellation takes effect immediately and ends access to the paid editor.
         </p>
       </section>
 
@@ -271,23 +289,23 @@ export function LegalPage({ kind }: LegalPageProps) {
     <main className="h-full overflow-y-auto bg-[#0B0B0C] lowercase">
       <div className="mx-auto max-w-[760px] px-5 pb-16 sm:px-8">
         <header className="sticky top-0 z-10 -mx-5 flex h-[64px] items-center justify-between border-b border-white/[0.08] bg-[#0B0B0C]/95 px-5 backdrop-blur sm:-mx-8 sm:px-8">
-          <a href="/" aria-label="sentcut home" className="inline-flex items-center">
+          <a href={APP_BASE_URL} aria-label="sentcut home" className="inline-flex items-center">
             <img
-              src="/brand/sentcut-logo-white.svg"
+              src={assetUrl('brand/sentcut-logo-white.svg')}
               alt="sentcut"
               className="h-[22px] w-auto"
             />
           </a>
           <nav aria-label="legal pages" className="flex items-center gap-4 text-[11px]">
             <a
-              href="/#/privacy"
+              href={routeUrl('privacy')}
               aria-current={kind === 'privacy' ? 'page' : undefined}
               className={kind === 'privacy' ? 'text-white' : 'text-[#77777E] hover:text-white'}
             >
               privacy
             </a>
             <a
-              href="/#/terms"
+              href={routeUrl('terms')}
               aria-current={kind === 'terms' ? 'page' : undefined}
               className={kind === 'terms' ? 'text-white' : 'text-[#77777E] hover:text-white'}
             >

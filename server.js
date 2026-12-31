@@ -1,13 +1,14 @@
 // server.ts
-import express2 from "express";
+import express3 from "express";
 import fs2 from "fs";
 import path2 from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 import { config as loadEnv } from "dotenv";
-import { z as z2 } from "zod";
+import { z as z3 } from "zod";
 
 // accountServer.ts
 import { createClient } from "@supabase/supabase-js";
+import Stripe from "stripe";
 var STORAGE_BUCKETS = ["media", "voice-clips", "thumbnails"];
 var STORAGE_PAGE_SIZE = 1e3;
 var STORAGE_DELETE_BATCH_SIZE = 100;
@@ -117,6 +118,22 @@ function registerAccountRoutes(app) {
       const adminClient = createClient(url, serviceRoleKey, {
         auth: { autoRefreshToken: false, persistSession: false }
       });
+      const { data: profile, error: profileError } = await adminClient.from("profiles").select("stripe_subscription_id,subscription_status").eq("id", userId).maybeSingle();
+      if (profileError) throw new Error("Could not load account billing information.");
+      if (profile?.stripe_subscription_id && profile.subscription_status !== "canceled" && profile.subscription_status !== "incomplete_expired") {
+        const stripeKey = process.env.STRIPE_SECRET_KEY?.trim();
+        if (!stripeKey) {
+          throw new AccountRouteError(
+            "Could not cancel your subscription. Contact sentcut.support@gmail.com before deleting your account.",
+            503
+          );
+        }
+        const stripe = new Stripe(stripeKey);
+        const subscription = await stripe.subscriptions.retrieve(profile.stripe_subscription_id);
+        if (subscription.status !== "canceled" && subscription.status !== "incomplete_expired") {
+          await stripe.subscriptions.cancel(subscription.id);
+        }
+      }
       await removeAccountStorage(adminClient.storage, userId);
       const { error } = await adminClient.auth.admin.deleteUser(userId);
       if (error) throw new Error("Could not delete the account and its associated records.");
@@ -134,6 +151,327 @@ function registerAccountRoutes(app) {
   });
 }
 
+// billingServer.ts
+import { createClient as createClient2 } from "@supabase/supabase-js";
+import express from "express";
+import Stripe2 from "stripe";
+import { z } from "zod";
+var BillingRouteError = class extends Error {
+  constructor(message, statusCode) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+};
+var authUserSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email().nullable().optional()
+});
+function readSupabaseConfig() {
+  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "").trim();
+  const anonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || "").trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
+  if (!url || !anonKey || !serviceRoleKey) {
+    throw new BillingRouteError("Billing requires Supabase server credentials.", 503);
+  }
+  return { url: url.replace(/\/$/u, ""), anonKey, serviceRoleKey };
+}
+function readStripeConfig() {
+  const secretKey = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  const priceId = process.env.STRIPE_PRICE_ID?.trim() ?? "";
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET?.trim() ?? "";
+  const appBaseUrl = process.env.APP_BASE_URL?.trim() ?? "";
+  const trialDaysValue = process.env.STRIPE_TRIAL_DAYS?.trim() || "7";
+  const trialDays = Number(trialDaysValue);
+  if (!secretKey || !priceId || !webhookSecret || !appBaseUrl) {
+    throw new BillingRouteError(
+      "Stripe billing is not configured. Set STRIPE_SECRET_KEY, STRIPE_PRICE_ID, STRIPE_WEBHOOK_SECRET and APP_BASE_URL.",
+      503
+    );
+  }
+  if (!Number.isInteger(trialDays) || trialDays < 0 || trialDays > 365) {
+    throw new BillingRouteError("STRIPE_TRIAL_DAYS must be a whole number between 0 and 365.", 503);
+  }
+  let baseUrl;
+  try {
+    baseUrl = new URL(appBaseUrl);
+  } catch {
+    throw new BillingRouteError("APP_BASE_URL must be a valid absolute URL.", 503);
+  }
+  if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+    throw new BillingRouteError("APP_BASE_URL must use HTTP or HTTPS.", 503);
+  }
+  return {
+    secretKey,
+    priceId,
+    webhookSecret,
+    trialDays,
+    appBaseUrl: baseUrl.origin
+  };
+}
+function getStripe(secretKey) {
+  return new Stripe2(secretKey);
+}
+function getAdminClient() {
+  const { url, serviceRoleKey } = readSupabaseConfig();
+  return createClient2(url, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+}
+function requireSameOrigin2(req) {
+  const { appBaseUrl } = readStripeConfig();
+  const origin = req.get("origin");
+  let requestOrigin;
+  try {
+    if (!origin) throw new Error("Origin is missing.");
+    requestOrigin = new URL(origin).origin;
+  } catch {
+    throw new BillingRouteError("A same-origin request is required.", 403);
+  }
+  if (requestOrigin !== appBaseUrl) {
+    throw new BillingRouteError("A same-origin request is required.", 403);
+  }
+}
+async function authenticateUser(req) {
+  const { url, anonKey } = readSupabaseConfig();
+  const authorization = req.get("authorization") ?? "";
+  if (!authorization.startsWith("Bearer ")) {
+    throw new BillingRouteError("Sign in before managing a subscription.", 401);
+  }
+  const token = authorization.slice("Bearer ".length).trim();
+  if (!token || token.includes(" ")) {
+    throw new BillingRouteError("Sign in again before managing a subscription.", 401);
+  }
+  const response = await fetch(`${url}/auth/v1/user`, {
+    headers: { Authorization: `Bearer ${token}`, apikey: anonKey }
+  });
+  if (!response.ok) {
+    throw new BillingRouteError("Your sign-in expired. Sign in again and retry.", 401);
+  }
+  const parsed = authUserSchema.safeParse(await response.json());
+  if (!parsed.success) {
+    throw new BillingRouteError("Could not verify the signed-in account.", 401);
+  }
+  return { id: parsed.data.id, email: parsed.data.email ?? null };
+}
+async function getProfile(userId) {
+  const { data, error } = await getAdminClient().from("profiles").select(
+    "plan,stripe_customer_id,stripe_subscription_id,subscription_status,subscription_current_period_end"
+  ).eq("id", userId).maybeSingle();
+  if (error) throw new Error("Could not load subscription status.");
+  if (!data) throw new BillingRouteError("The account profile is not ready for billing.", 409);
+  return data;
+}
+async function getStripePrice(stripe, priceId) {
+  const price = await stripe.prices.retrieve(priceId, { expand: ["product"] });
+  if (!price.active || !price.recurring) {
+    throw new BillingRouteError("The configured Stripe Price must be active and recurring.", 503);
+  }
+  let product = price.product;
+  if (typeof product === "string") {
+    product = await stripe.products.retrieve(product);
+  }
+  if ("deleted" in product && product.deleted || !product.active) {
+    throw new BillingRouteError("The configured Stripe product is not active.", 503);
+  }
+  const amountMinor = price.unit_amount ?? Number(price.unit_amount_decimal);
+  if (!Number.isFinite(amountMinor) || amountMinor < 0) {
+    throw new BillingRouteError("The configured Stripe Price has an invalid amount.", 503);
+  }
+  return {
+    productName: product.name,
+    amountMinor,
+    currency: price.currency,
+    interval: price.recurring.interval,
+    intervalCount: price.recurring.interval_count
+  };
+}
+async function getSubscriptionStatus(stripe, userId) {
+  const config = readStripeConfig();
+  const profile = await getProfile(userId);
+  const price = await getStripePrice(stripe, config.priceId);
+  const subscriptionActive = profile.plan === "pro" && (profile.subscription_status === "active" || profile.subscription_status === "trialing");
+  const needsPaymentAction = ["past_due", "unpaid", "incomplete", "paused"].includes(
+    profile.subscription_status ?? ""
+  );
+  return {
+    plan: profile.plan,
+    subscriptionStatus: profile.subscription_status,
+    currentPeriodEnd: profile.subscription_current_period_end,
+    hasCustomer: Boolean(profile.stripe_customer_id),
+    hasAccess: subscriptionActive,
+    needsPaymentAction,
+    trialDays: profile.stripe_customer_id ? 0 : config.trialDays,
+    price
+  };
+}
+async function updateProfileForSubscription(stripe, subscription, fallbackUserId) {
+  const customerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
+  const userId = subscription.metadata.supabase_user_id || fallbackUserId;
+  const periodEndUnix = Math.max(
+    0,
+    ...subscription.items.data.map((item) => item.current_period_end)
+  );
+  const periodEnd = periodEndUnix ? new Date(periodEndUnix * 1e3).toISOString() : null;
+  const hasAccess = subscription.status === "active" || subscription.status === "trialing";
+  const admin = getAdminClient();
+  const patch = {
+    plan: hasAccess ? "pro" : "free",
+    stripe_customer_id: customerId,
+    stripe_subscription_id: subscription.id,
+    subscription_status: subscription.status,
+    subscription_current_period_end: periodEnd
+  };
+  const result = userId ? await admin.from("profiles").update(patch).eq("id", userId).select("id").maybeSingle() : await admin.from("profiles").update(patch).eq("stripe_customer_id", customerId).select("id").maybeSingle();
+  if (result.error) throw new Error("Could not sync the Stripe subscription to the account.");
+  if (!result.data) {
+    if (subscription.status !== "canceled" && subscription.status !== "incomplete_expired") {
+      await stripe.subscriptions.cancel(subscription.id);
+    }
+    return;
+  }
+}
+function routeError(res, error, fallback) {
+  if (error instanceof BillingRouteError) {
+    res.status(error.statusCode).json({ error: error.message });
+    return;
+  }
+  console.error(fallback, error);
+  res.status(500).json({ error: fallback });
+}
+function registerStripeWebhookRoute(app) {
+  app.post(
+    "/api/billing/webhook",
+    express.raw({ type: "application/json", limit: "1mb" }),
+    async (req, res) => {
+      let event;
+      try {
+        const { secretKey, webhookSecret } = readStripeConfig();
+        const signature = req.get("stripe-signature");
+        if (!signature || !Buffer.isBuffer(req.body)) {
+          throw new BillingRouteError("A valid Stripe webhook signature is required.", 400);
+        }
+        event = getStripe(secretKey).webhooks.constructEvent(req.body, signature, webhookSecret);
+      } catch (error) {
+        if (error instanceof BillingRouteError) {
+          res.status(error.statusCode).json({ error: error.message });
+          return;
+        }
+        res.status(400).json({ error: "Stripe webhook signature verification failed." });
+        return;
+      }
+      try {
+        const stripe = getStripe(readStripeConfig().secretKey);
+        if (event.type === "checkout.session.completed") {
+          const session = event.data.object;
+          if (session.mode === "subscription" && session.subscription) {
+            const subscriptionId = typeof session.subscription === "string" ? session.subscription : session.subscription.id;
+            const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+            await updateProfileForSubscription(
+              stripe,
+              subscription,
+              session.client_reference_id ?? void 0
+            );
+          }
+        } else if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted" || event.type === "customer.subscription.paused" || event.type === "customer.subscription.resumed") {
+          await updateProfileForSubscription(
+            stripe,
+            event.data.object
+          );
+        }
+        res.json({ received: true });
+      } catch (error) {
+        console.error("Stripe webhook processing failed.", error);
+        res.status(500).json({ error: "Could not process the Stripe webhook." });
+      }
+    }
+  );
+}
+function registerBillingRoutes(app) {
+  app.get("/api/billing/status", async (req, res) => {
+    try {
+      const user = await authenticateUser(req);
+      const { secretKey } = readStripeConfig();
+      const status = await getSubscriptionStatus(getStripe(secretKey), user.id);
+      res.json(status);
+    } catch (error) {
+      routeError(res, error, "Could not load subscription status.");
+    }
+  });
+  app.post("/api/billing/checkout", async (req, res) => {
+    try {
+      requireSameOrigin2(req);
+      const user = await authenticateUser(req);
+      const config = readStripeConfig();
+      const stripe = getStripe(config.secretKey);
+      const profile = await getProfile(user.id);
+      if (profile.subscription_status === "active" || profile.subscription_status === "trialing" || ["past_due", "unpaid", "incomplete", "paused"].includes(profile.subscription_status ?? "")) {
+        throw new BillingRouteError(
+          "This account already has a subscription. Open the billing portal to manage it.",
+          409
+        );
+      }
+      if (!user.email) throw new BillingRouteError("A verified account email is required.", 400);
+      const price = await getStripePrice(stripe, config.priceId);
+      const trialDays = profile.stripe_customer_id ? 0 : config.trialDays;
+      const session = await stripe.checkout.sessions.create({
+        mode: "subscription",
+        line_items: [{ price: config.priceId, quantity: 1 }],
+        ...profile.stripe_customer_id ? { customer: profile.stripe_customer_id } : { customer_email: user.email },
+        client_reference_id: user.id,
+        metadata: { supabase_user_id: user.id },
+        subscription_data: {
+          metadata: { supabase_user_id: user.id },
+          ...trialDays > 0 ? { trial_period_days: trialDays } : {}
+        },
+        payment_method_collection: "always",
+        success_url: `${config.appBaseUrl}/?billing=success&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${config.appBaseUrl}/?billing=cancel`
+      });
+      if (!session.url) throw new BillingRouteError("Stripe did not return a checkout URL.", 502);
+      res.json({ url: session.url, productName: price.productName });
+    } catch (error) {
+      routeError(res, error, "Could not create a Stripe Checkout session.");
+    }
+  });
+  app.post("/api/billing/confirm", async (req, res) => {
+    try {
+      requireSameOrigin2(req);
+      const user = await authenticateUser(req);
+      const body = z.object({ sessionId: z.string().startsWith("cs_").max(255) }).safeParse(req.body);
+      if (!body.success) throw new BillingRouteError("A valid Checkout session is required.", 400);
+      const stripe = getStripe(readStripeConfig().secretKey);
+      const session = await stripe.checkout.sessions.retrieve(body.data.sessionId);
+      if (session.client_reference_id !== user.id || session.mode !== "subscription" || session.status !== "complete" || !session.subscription) {
+        throw new BillingRouteError("The completed checkout could not be verified.", 403);
+      }
+      const subscriptionId = typeof session.subscription === "string" ? session.subscription : session.subscription.id;
+      const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+      await updateProfileForSubscription(stripe, subscription, user.id);
+      res.json({ confirmed: true });
+    } catch (error) {
+      routeError(res, error, "Could not confirm the Stripe Checkout session.");
+    }
+  });
+  app.post("/api/billing/portal", async (req, res) => {
+    try {
+      requireSameOrigin2(req);
+      const user = await authenticateUser(req);
+      const config = readStripeConfig();
+      const profile = await getProfile(user.id);
+      if (!profile.stripe_customer_id) {
+        throw new BillingRouteError("No Stripe customer is linked to this account.", 409);
+      }
+      const session = await getStripe(config.secretKey).billingPortal.sessions.create({
+        customer: profile.stripe_customer_id,
+        return_url: `${config.appBaseUrl}/?billing=portal_return`
+      });
+      res.json({ url: session.url });
+    } catch (error) {
+      routeError(res, error, "Could not open the Stripe customer portal.");
+    }
+  });
+}
+
 // tiktokServer.ts
 import {
   createCipheriv,
@@ -142,11 +480,11 @@ import {
   scryptSync,
   timingSafeEqual
 } from "crypto";
-import express from "express";
+import express2 from "express";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { z } from "zod";
+import { z as z2 } from "zod";
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
 var TOKEN_STORE_PATH = path.join(__dirname, ".local-data", "tiktok-tokens.enc");
@@ -159,31 +497,31 @@ var LARGE_UPLOAD_CHUNK_BYTES = 32e6;
 var sessions = /* @__PURE__ */ new Map();
 var oauthStates = /* @__PURE__ */ new Map();
 var uploadTasks = /* @__PURE__ */ new Map();
-var storedTokensSchema = z.record(
-  z.string(),
-  z.object({
-    accessToken: z.string().min(1),
-    refreshToken: z.string().min(1),
-    openId: z.string().min(1),
-    scopes: z.array(z.string()),
-    accessTokenExpiresAt: z.number(),
-    refreshTokenExpiresAt: z.number()
+var storedTokensSchema = z2.record(
+  z2.string(),
+  z2.object({
+    accessToken: z2.string().min(1),
+    refreshToken: z2.string().min(1),
+    openId: z2.string().min(1),
+    scopes: z2.array(z2.string()),
+    accessTokenExpiresAt: z2.number(),
+    refreshTokenExpiresAt: z2.number()
   })
 );
-var publishInitSchema = z.object({
-  title: z.string().max(2200),
-  privacyLevel: z.string().min(1).max(64),
-  allowComment: z.boolean(),
-  allowDuet: z.boolean(),
-  allowStitch: z.boolean(),
-  consent: z.literal(true),
-  commercialContent: z.boolean(),
-  promoteOwnBrand: z.boolean(),
-  brandedContent: z.boolean(),
-  isAigc: z.boolean(),
-  musicSoundId: z.string().regex(/^\d+$/).optional(),
-  videoSize: z.number().int().positive().max(MAX_VIDEO_BYTES),
-  durationSec: z.number().positive().max(600)
+var publishInitSchema = z2.object({
+  title: z2.string().max(2200),
+  privacyLevel: z2.string().min(1).max(64),
+  allowComment: z2.boolean(),
+  allowDuet: z2.boolean(),
+  allowStitch: z2.boolean(),
+  consent: z2.literal(true),
+  commercialContent: z2.boolean(),
+  promoteOwnBrand: z2.boolean(),
+  brandedContent: z2.boolean(),
+  isAigc: z2.boolean(),
+  musicSoundId: z2.string().regex(/^\d+$/).optional(),
+  videoSize: z2.number().int().positive().max(MAX_VIDEO_BYTES),
+  durationSec: z2.number().positive().max(600)
 });
 var TikTokError = class extends Error {
   constructor(message, statusCode, logId) {
@@ -314,7 +652,7 @@ function ensureSession(req, res) {
   setSessionCookie(res, req, sessionId);
   return sessionId;
 }
-function requireSameOrigin2(req) {
+function requireSameOrigin3(req) {
   const origin = req.get("origin");
   if (!origin) {
     throw new TikTokError("A same-origin request is required.", 403);
@@ -611,7 +949,7 @@ function registerTikTokRoutes(app) {
   });
   app.post("/api/tiktok/disconnect", async (req, res) => {
     try {
-      requireSameOrigin2(req);
+      requireSameOrigin3(req);
       const credentials = await ensureTokenStore();
       const sessionId = sessionIdFromRequest(req);
       if (sessionId) {
@@ -719,7 +1057,7 @@ function registerTikTokRoutes(app) {
   });
   app.post("/api/tiktok/publish/init", async (req, res) => {
     try {
-      requireSameOrigin2(req);
+      requireSameOrigin3(req);
       const parsed = publishInitSchema.safeParse(req.body);
       if (!parsed.success) {
         throw new TikTokError(
@@ -817,10 +1155,10 @@ function registerTikTokRoutes(app) {
   });
   app.put(
     "/api/tiktok/publish/:publishId/chunk",
-    express.raw({ type: "video/mp4", limit: "64mb" }),
+    express2.raw({ type: "video/mp4", limit: "64mb" }),
     async (req, res) => {
       try {
-        requireSameOrigin2(req);
+        requireSameOrigin3(req);
         const sessionId = sessionIdFromRequest(req);
         if (!sessionId) throw new TikTokError("TikTok connection expired. Reconnect and retry.", 401);
         const task = uploadTasks.get(req.params.publishId);
@@ -908,11 +1246,11 @@ var __dirname2 = path2.dirname(__filename2);
 loadEnv({ path: [path2.resolve(__dirname2, ".env.local"), path2.resolve(__dirname2, ".env")] });
 var PORT = Number(process.env.PORT) || 3e3;
 var IS_PROD = process.env.NODE_ENV === "production";
-var ttsBodySchema = z2.object({
-  text: z2.string().trim().min(1).max(800),
-  voice: z2.string().trim().min(1).max(128).default("Ashley"),
-  speed: z2.number().min(0.5).max(1.5).optional(),
-  tone: z2.string().trim().max(240).optional()
+var ttsBodySchema = z3.object({
+  text: z3.string().trim().min(1).max(800),
+  voice: z3.string().trim().min(1).max(128).default("Ashley"),
+  speed: z3.number().min(0.5).max(1.5).optional(),
+  tone: z3.string().trim().max(240).optional()
 });
 var RATE_LIMIT_WINDOW_MS = 6e4;
 var RATE_LIMIT_MAX_REQUESTS = 900;
@@ -1013,9 +1351,11 @@ async function resolveCallerKey(req) {
   return { ok: true, key: `ip:${ip}` };
 }
 async function startServer() {
-  const app = express2();
+  const app = express3();
   app.set("trust proxy", 1);
-  app.use(express2.json({ limit: "1mb" }));
+  registerStripeWebhookRoute(app);
+  app.use(express3.json({ limit: "1mb" }));
+  registerBillingRoutes(app);
   registerAccountRoutes(app);
   registerTikTokRoutes(app);
   app.get("/api/tts/voices", async (req, res) => {
@@ -1128,7 +1468,7 @@ async function startServer() {
   } else {
     const distDir = path2.resolve(__dirname2, "dist");
     if (fs2.existsSync(distDir)) {
-      app.use(express2.static(distDir));
+      app.use(express3.static(distDir));
       app.get("*", (_req, res) => {
         res.sendFile(path2.join(distDir, "index.html"));
       });
