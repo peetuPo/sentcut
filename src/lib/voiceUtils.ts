@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { compileTimeline, type CompileOptions } from '../engine/compiler.ts';
 import { supabase } from './supabase.ts';
 import { apiUrl } from './paths.ts';
@@ -20,6 +21,35 @@ export interface TtsVoiceOption {
   label: string;
   note: string;
 }
+
+export interface TtsCharacterUsage {
+  limit: number;
+  used: number;
+  remaining: number;
+  resetsAt: string;
+}
+
+export class TtsRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly usage?: TtsCharacterUsage
+  ) {
+    super(message);
+    this.name = 'TtsRequestError';
+  }
+}
+
+const ttsCharacterUsageSchema = z.object({
+  limit: z.number().int().positive(),
+  used: z.number().int().nonnegative(),
+  remaining: z.number().int().nonnegative(),
+  resetsAt: z.string().min(1),
+});
+const ttsUsageResponseSchema = z.object({
+  periodStart: z.string().min(1),
+  usage: ttsCharacterUsageSchema,
+});
 
 const LEGACY_GOOGLE_VOICE_IDS = new Set([
   'Kore',
@@ -235,7 +265,12 @@ export async function requestTtsAudio(params: {
   speed?: number;
   tone?: string;
   signal?: AbortSignal;
-}): Promise<{ audioBase64: string; mimeType: string; model: string }> {
+}): Promise<{
+  audioBase64: string;
+  mimeType: string;
+  model: string;
+  usage?: TtsCharacterUsage;
+}> {
   const res = await fetch(apiUrl('/api/tts'), {
     method: 'POST',
     headers: await getTtsHeaders(),
@@ -253,17 +288,52 @@ export async function requestTtsAudio(params: {
     mimeType?: string;
     model?: string;
     error?: string;
+    usage?: unknown;
   };
+  const usageResult = ttsCharacterUsageSchema.safeParse(payload.usage);
+  const usage = usageResult.success ? usageResult.data : undefined;
 
   if (!res.ok || !payload.audioBase64) {
-    const err = new Error(payload.error || `Voice generation failed (${res.status}).`);
-    (err as Error & { status?: number }).status = res.status;
-    throw err;
+    throw new TtsRequestError(
+      payload.error || `Voice generation failed (${res.status}).`,
+      res.status,
+      usage
+    );
   }
 
   return {
     audioBase64: payload.audioBase64,
     mimeType: payload.mimeType || 'audio/wav',
     model: payload.model || 'inworld-tts-2',
+    usage,
   };
+}
+
+export async function requestTtsCharacterUsage(
+  signal?: AbortSignal
+): Promise<TtsCharacterUsage> {
+  const res = await fetch(apiUrl('/api/tts/usage'), {
+    headers: await getTtsHeaders(),
+    signal,
+  });
+  const payload: unknown = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const errorPayload = z.object({ error: z.string().optional() }).safeParse(payload);
+    if (res.status === 404 && errorPayload.success && errorPayload.data.error === 'API route not found.') {
+      throw new Error(
+        import.meta.env.DEV
+          ? 'AI voice usage route not found. Restart the local dev server to load the latest API endpoint.'
+          : 'AI voice usage route is missing from this deployment. Redeploy the server to enable usage tracking.'
+      );
+    }
+    throw new Error(
+      (errorPayload.success && errorPayload.data.error) ||
+        `Could not load AI voice usage (${res.status}).`
+    );
+  }
+  const result = ttsUsageResponseSchema.safeParse(payload);
+  if (!result.success) {
+    throw new Error('The AI voice usage response was invalid.');
+  }
+  return result.data.usage;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowClockwise,
@@ -13,6 +13,7 @@ import {
 import { z } from 'zod';
 import { UI_EASE } from '../../config/app.ts';
 import { compileTimeline } from '../../engine/compiler.ts';
+import { formatDate } from '../../lib/format.ts';
 import { projectSettingsSchema, scriptPersonSchema } from '../../lib/schemas.ts';
 import { mediaRepository } from '../../lib/mediaStore.ts';
 import {
@@ -21,8 +22,11 @@ import {
   getCompileOptionsForProject,
   getEffectiveVoiceConfig,
   requestTtsAudio,
+  requestTtsCharacterUsage,
   requestTtsVoices,
   stripEmojisForSpeech,
+  type TtsCharacterUsage,
+  TtsRequestError,
   type TtsVoiceOption,
   VOICE_OPTIONS,
 } from '../../lib/voiceUtils.ts';
@@ -62,7 +66,13 @@ const voiceSettingsSchema = z.object({
 });
 
 function getVoiceProfileKey(person: { name: string; isMe?: boolean }): string {
-  return person.isMe ? 'me' : `person:${person.name.trim().toLocaleLowerCase()}`;
+  return person.isMe
+    ? 'me'
+    : `person:${person.name.normalize('NFC').trim().toLowerCase()}`;
+}
+
+function formatApproxVoiceMinuteCount(characters: number): string {
+  return Number((characters / 1000).toFixed(1)).toString();
 }
 
 export function VoicesPanel() {
@@ -88,6 +98,9 @@ export function VoicesPanel() {
   const [sampleLoadingId, setSampleLoadingId] = useState<string | null>(null);
   const [voiceOptions, setVoiceOptions] = useState<TtsVoiceOption[]>([...VOICE_OPTIONS]);
   const [voiceLoadError, setVoiceLoadError] = useState<string | null>(null);
+  const [ttsUsage, setTtsUsage] = useState<TtsCharacterUsage | null>(null);
+  const [usageError, setUsageError] = useState<string | null>(null);
+  const [usageLoading, setUsageLoading] = useState(false);
   const [regenPrompt, setRegenPrompt] = useState<{
     eligibleCount: number;
     freshCount: number;
@@ -96,6 +109,48 @@ export function VoicesPanel() {
   const abortRef = useRef<AbortController | null>(null);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const uploadInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const refreshTtsUsage = useCallback(async (signal?: AbortSignal) => {
+    const usage = await requestTtsCharacterUsage(signal);
+    setTtsUsage(usage);
+    setUsageError(null);
+    return usage;
+  }, []);
+
+  const syncUsageAfterRequestError = (error: unknown) => {
+    if (error instanceof TtsRequestError && error.usage) {
+      setTtsUsage(error.usage);
+      setUsageError(null);
+      return;
+    }
+    void refreshTtsUsage().catch((usageFetchError: unknown) => {
+      setUsageError(
+        usageFetchError instanceof Error
+          ? usageFetchError.message
+          : 'Could not refresh AI voice usage.'
+      );
+    });
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    const controller = new AbortController();
+    setTtsUsage(null);
+    setUsageError(null);
+    setUsageLoading(true);
+    void refreshTtsUsage(controller.signal)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setUsageError(
+            error instanceof Error ? error.message : 'Could not load AI voice usage.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setUsageLoading(false);
+      });
+    return () => controller.abort();
+  }, [user?.id, refreshTtsUsage]);
 
   useEffect(() => {
     if (!user) return;
@@ -162,9 +217,11 @@ export function VoicesPanel() {
     try {
       const sampleText = `Hey, this is ${name}. Ready when you are.`;
       const res = await requestTtsAudio({ text: sampleText, voice, speed, tone });
+      if (res.usage) setTtsUsage(res.usage);
       const dataUrl = `data:${res.mimeType};base64,${res.audioBase64}`;
       playAudioUrl(dataUrl);
     } catch (err) {
+      syncUsageAfterRequestError(err);
       showToast(err instanceof Error ? err.message : 'Sample preview failed.', { tone: 'error' });
     } finally {
       setSampleLoadingId(null);
@@ -214,6 +271,7 @@ export function VoicesPanel() {
           tone: cfg.tone,
           signal,
         });
+        if (res.usage) setTtsUsage(res.usage);
 
         const fileName = `voice_${itemId}_${Date.now()}.wav`;
         const wavFile = base64ToWavFile(res.audioBase64, res.mimeType, fileName);
@@ -253,6 +311,7 @@ export function VoicesPanel() {
         setStatusByItem((prev) => ({ ...prev, [itemId]: 'idle' }));
         return 'generated';
       } catch (err) {
+        syncUsageAfterRequestError(err);
         const message = err instanceof Error ? err.message : 'Generation failed.';
         setStatusByItem((prev) => ({ ...prev, [itemId]: 'error' }));
         setErrorByItem((prev) => ({ ...prev, [itemId]: message }));
@@ -430,6 +489,55 @@ export function VoicesPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex h-[56px] shrink-0 flex-col justify-center gap-1 border-b border-[#232327] px-3">
+        <h2 className="text-[11px] font-medium text-[#8E8E93]">AI usage for this month</h2>
+        <div
+          className="min-w-0"
+          title={
+            ttsUsage
+              ? `Monthly AI voice usage. ${ttsUsage.used}/${ttsUsage.limit} characters used. Approximately ${formatApproxVoiceMinuteCount(ttsUsage.used)}/≈${formatApproxVoiceMinuteCount(ttsUsage.limit)} minutes generated. Includes samples and voice directions. Estimated at 1,000 characters per minute. Resets ${formatDate(ttsUsage.resetsAt)}.`
+              : usageError ?? 'Monthly AI voice usage'
+          }
+        >
+          {ttsUsage ? (
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2 whitespace-nowrap tabular-nums text-[9px] leading-none">
+                <span className="text-[#B8B8BE]">
+                  {ttsUsage.used}/{ttsUsage.limit} characters
+                </span>
+                <span className="text-[#F2F2F3]">
+                  {formatApproxVoiceMinuteCount(ttsUsage.used)}/≈
+                  {formatApproxVoiceMinuteCount(ttsUsage.limit)} min
+                </span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Monthly AI voice characters used"
+                aria-valuemin={0}
+                aria-valuemax={ttsUsage.limit}
+                aria-valuenow={ttsUsage.used}
+                aria-valuetext={`${ttsUsage.used}/${ttsUsage.limit} characters used; approximately ${formatApproxVoiceMinuteCount(ttsUsage.used)}/≈${formatApproxVoiceMinuteCount(ttsUsage.limit)} minutes generated`}
+                className="h-[4px] w-full overflow-hidden rounded-full bg-[#343439]"
+              >
+                <div
+                  className="h-full bg-white transition-[width] duration-200"
+                  style={{
+                    width: `${Math.min(100, (ttsUsage.used / ttsUsage.limit) * 100)}%`,
+                  }}
+                />
+              </div>
+            </div>
+          ) : usageError ? (
+            <p role="alert" className="truncate text-[9.5px] text-[#E88A8A]">
+              Usage unavailable
+            </p>
+          ) : (
+            <p className="truncate text-[9.5px] text-[#8E8E93]">
+              {usageLoading ? 'Loading monthly usage…' : 'Monthly usage unavailable'}
+            </p>
+          )}
+        </div>
+      </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
         {/* Character voice assignments */}
         <section className="flex flex-col gap-2.5">
@@ -437,7 +545,7 @@ export function VoicesPanel() {
             <h3 className="text-[11px] font-medium text-[#8E8E93]">Characters</h3>
             <SettingsTransferButtons
               storageKey="messaging-video-studio:voice-settings-clipboard:v1"
-              settingsName="voice settings"
+              settingsName="all chatter voice settings"
               schema={voiceSettingsSchema}
               settings={{
                 settings: {

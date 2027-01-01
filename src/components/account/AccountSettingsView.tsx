@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, UserCircle } from '@phosphor-icons/react';
 import { useAuthStore } from '../../store/authStore.ts';
 import { clearCurrentBrowserAccountData } from '../../lib/accountData.ts';
+import { formatDate } from '../../lib/format.ts';
 import {
   createBillingPortalSession,
   createCheckoutSession,
@@ -346,7 +347,7 @@ export function AccountSettingsView({ onBack, backLabel }: AccountSettingsViewPr
                             <p className="mt-1 text-[11px] text-[#8E8E93]">
                               {billingStatus.hasAccess
                                 ? billingStatus.subscriptionStatus === 'trialing'
-                                  ? `Free trial${billingStatus.currentPeriodEnd ? ` ends ${new Date(billingStatus.currentPeriodEnd).toLocaleDateString()}` : ''}.`
+                                  ? `Free trial${billingStatus.currentPeriodEnd ? ` ends ${formatDate(billingStatus.currentPeriodEnd)}` : ''}.`
                                   : 'Subscription active.'
                                 : 'No active subscription.'}
                             </p>

@@ -220,7 +220,14 @@ function getUploadMimeType(file: File, kind: MediaKind): string {
     : mimeByExtension[ext] ?? file.type ?? 'application/octet-stream';
 }
 
-const urlCache = new Map<string, string>();
+interface CachedPlaybackUrl {
+  url: string;
+  expiresAt: number | null;
+}
+
+const SIGNED_URL_TTL_SECONDS = 3600;
+const SIGNED_URL_REFRESH_MARGIN_MS = 60_000;
+const urlCache = new Map<string, CachedPlaybackUrl>();
 
 export const mediaRepository = {
   async clearLocalForUser(userId: string): Promise<void> {
@@ -234,7 +241,7 @@ export const mediaRepository = {
           const cursor = cursorRequest.result;
           if (!cursor) return;
           const item = cursor.value as MediaItem;
-          const cachedUrl = urlCache.get(item.id);
+          const cachedUrl = urlCache.get(item.id)?.url;
           if (cachedUrl?.startsWith('blob:')) URL.revokeObjectURL(cachedUrl);
           urlCache.delete(item.id);
           tx.objectStore(STORE_BLOBS).delete(item.id);
@@ -392,8 +399,8 @@ export const mediaRepository = {
   },
 
   async remove(mode: 'supabase' | 'local', userId: string, item: MediaItem): Promise<void> {
-    const cachedUrl = urlCache.get(item.id);
-    if (cachedUrl && cachedUrl.startsWith('blob:')) {
+    const cachedUrl = urlCache.get(item.id)?.url;
+    if (cachedUrl?.startsWith('blob:')) {
       URL.revokeObjectURL(cachedUrl);
     }
     urlCache.delete(item.id);
@@ -419,18 +426,35 @@ export const mediaRepository = {
     });
   },
 
-  async resolvePlaybackUrl(mode: 'supabase' | 'local', item: MediaItem): Promise<string | null> {
+  async resolvePlaybackUrl(
+    mode: 'supabase' | 'local',
+    item: MediaItem,
+    options: { forceRefresh?: boolean } = {}
+  ): Promise<string | null> {
     const cached = urlCache.get(item.id);
-    if (cached) return cached;
+    if (
+      cached &&
+      !options.forceRefresh &&
+      (cached.expiresAt === null || cached.expiresAt > Date.now())
+    ) {
+      return cached.url;
+    }
 
     if ((item.storageMode ?? mode) === 'supabase' && supabase) {
       const { data, error } = await supabase.storage
         .from('media')
-        .createSignedUrl(item.storage_path, 3600);
+        .createSignedUrl(item.storage_path, SIGNED_URL_TTL_SECONDS);
       if (error || !data?.signedUrl) return null;
-      urlCache.set(item.id, data.signedUrl);
+      urlCache.set(item.id, {
+        url: data.signedUrl,
+        expiresAt:
+          Date.now() +
+          (SIGNED_URL_TTL_SECONDS * 1000 - SIGNED_URL_REFRESH_MARGIN_MS),
+      });
       return data.signedUrl;
     }
+
+    if (cached?.url.startsWith('blob:')) return cached.url;
 
     const db = await openLocalDb();
     const blob = await new Promise<Blob | null>((resolve, reject) => {
@@ -441,7 +465,7 @@ export const mediaRepository = {
     });
     if (!blob) return null;
     const url = URL.createObjectURL(blob);
-    urlCache.set(item.id, url);
+    urlCache.set(item.id, { url, expiresAt: null });
     return url;
   },
 };

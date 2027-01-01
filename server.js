@@ -4,6 +4,7 @@ import fs2 from "fs";
 import path2 from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 import { config as loadEnv } from "dotenv";
+import { createClient as createClient3 } from "@supabase/supabase-js";
 import { z as z3 } from "zod";
 
 // accountServer.ts
@@ -1268,7 +1269,20 @@ var ttsBodySchema = z3.object({
 var RATE_LIMIT_WINDOW_MS = 6e4;
 var RATE_LIMIT_MAX_REQUESTS = 900;
 var PROJECT_RATE_LIMIT_KEY = "inworld-tts-project";
+var MONTHLY_TTS_CHARACTER_LIMIT = 25e3;
 var rateBuckets = /* @__PURE__ */ new Map();
+var localTtsUsage = /* @__PURE__ */ new Map();
+var ttsUsageSchema = z3.object({
+  limit: z3.number().int().positive(),
+  used: z3.number().int().nonnegative(),
+  remaining: z3.number().int().nonnegative(),
+  resetsAt: z3.string().min(1)
+});
+var ttsUsageRpcSchema = z3.object({
+  periodStart: z3.string().min(1),
+  usage: ttsUsageSchema
+});
+var ttsConsumeRpcSchema = ttsUsageRpcSchema.extend({ allowed: z3.boolean() });
 function checkRateLimit(key) {
   const now = Date.now();
   if (rateBuckets.size > 500) {
@@ -1296,8 +1310,96 @@ var TtsProviderError = class extends Error {
     this.statusCode = statusCode;
   }
 };
+function getTtsAdminClient() {
+  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "").trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
+  if (!url || !serviceRoleKey) {
+    throw new Error("Supabase service credentials are required for per-user voice limits.");
+  }
+  return createClient3(url, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+}
+function getCurrentTtsPeriod() {
+  const now = /* @__PURE__ */ new Date();
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  return {
+    start: monthStart.toISOString().slice(0, 10),
+    resetsAt: nextMonth.toISOString()
+  };
+}
+function makeTtsUsage(used, resetsAt) {
+  return {
+    limit: MONTHLY_TTS_CHARACTER_LIMIT,
+    used,
+    remaining: Math.max(0, MONTHLY_TTS_CHARACTER_LIMIT - used),
+    resetsAt
+  };
+}
+function getLocalTtsUsage(callerKey) {
+  const period = getCurrentTtsPeriod();
+  let state = localTtsUsage.get(callerKey);
+  if (!state || state.periodStart !== period.start) {
+    state = { periodStart: period.start, used: 0 };
+    localTtsUsage.set(callerKey, state);
+  }
+  return { periodStart: period.start, usage: makeTtsUsage(state.used, period.resetsAt) };
+}
+async function getTtsUsage(caller) {
+  if (!caller.userId) return getLocalTtsUsage(caller.key);
+  const { data, error } = await getTtsAdminClient().rpc("get_ai_voice_character_usage", {
+    p_user_id: caller.userId
+  });
+  if (error) throw new Error(error.message);
+  return ttsUsageRpcSchema.parse(data);
+}
+async function consumeTtsCharacters(caller, characters) {
+  if (!caller.userId) {
+    const period = getCurrentTtsPeriod();
+    const current = getLocalTtsUsage(caller.key);
+    const state = localTtsUsage.get(caller.key);
+    if (!state) throw new Error("Could not initialize local voice usage.");
+    const allowed = current.usage.used + characters <= MONTHLY_TTS_CHARACTER_LIMIT;
+    if (allowed) state.used += characters;
+    return {
+      allowed,
+      periodStart: period.start,
+      usage: makeTtsUsage(state.used, period.resetsAt)
+    };
+  }
+  const { data, error } = await getTtsAdminClient().rpc("consume_ai_voice_characters", {
+    p_user_id: caller.userId,
+    p_characters: characters
+  });
+  if (error) throw new Error(error.message);
+  return ttsConsumeRpcSchema.parse(data);
+}
+async function refundTtsCharacters(caller, periodStart, characters) {
+  if (!caller.userId) {
+    const state = localTtsUsage.get(caller.key);
+    const period = getCurrentTtsPeriod();
+    if (state?.periodStart === periodStart) {
+      state.used = Math.max(0, state.used - characters);
+    }
+    return getLocalTtsUsage(caller.key);
+  }
+  const { data, error } = await getTtsAdminClient().rpc("refund_ai_voice_characters", {
+    p_user_id: caller.userId,
+    p_period_start: periodStart,
+    p_characters: characters
+  });
+  if (error) throw new Error(error.message);
+  return ttsUsageRpcSchema.parse(data);
+}
+function buildInworldTtsText(text, tone) {
+  return tone ? `[${tone.replace(/^\[|\]$/g, "")}] ${text}` : text;
+}
+function getInworldCharacterCount(text, tone) {
+  return Array.from(buildInworldTtsText(text, tone)).length;
+}
 async function synthesizeWithInworld(params) {
-  const text = params.tone ? `[${params.tone.replace(/^\[|\]$/g, "")}] ${params.text}` : params.text;
+  const text = buildInworldTtsText(params.text, params.tone);
   if (text.length > 2e3) {
     throw new TtsProviderError("Voice line and tone must fit within 2,000 characters.", 400);
   }
@@ -1338,10 +1440,10 @@ async function resolveCallerKey(req) {
   const authHeader = req.headers.authorization;
   if (supabaseUrl && supabaseKey) {
     if (!authHeader?.startsWith("Bearer ")) {
-      return { ok: false, key: "" };
+      return { ok: false, key: "", userId: null };
     }
     const token = authHeader.slice("Bearer ".length).trim();
-    if (!token) return { ok: false, key: "" };
+    if (!token) return { ok: false, key: "", userId: null };
     try {
       const verifyRes = await fetch(`${supabaseUrl.replace(/\/$/, "")}/auth/v1/user`, {
         headers: {
@@ -1350,18 +1452,18 @@ async function resolveCallerKey(req) {
         }
       });
       if (!verifyRes.ok) {
-        return { ok: false, key: "" };
+        return { ok: false, key: "", userId: null };
       }
       const userData = await verifyRes.json();
-      if (!userData.id) return { ok: false, key: "" };
-      return { ok: true, key: `user:${userData.id}` };
+      if (!userData.id) return { ok: false, key: "", userId: null };
+      return { ok: true, key: `user:${userData.id}`, userId: userData.id };
     } catch {
-      return { ok: false, key: "" };
+      return { ok: false, key: "", userId: null };
     }
   }
   const forwarded = req.headers["x-forwarded-for"];
   const ip = (typeof forwarded === "string" ? forwarded.split(",")[0]?.trim() : req.ip) || "unknown";
-  return { ok: true, key: `ip:${ip}` };
+  return { ok: true, key: `ip:${ip}`, userId: null };
 }
 async function startServer() {
   const app = express3();
@@ -1435,6 +1537,21 @@ async function startServer() {
       res.status(502).json({ error: message });
     }
   });
+  app.get("/api/tts/usage", async (req, res) => {
+    const caller = await resolveCallerKey(req);
+    if (!caller.ok) {
+      res.status(401).json({ error: "Invalid or expired session token." });
+      return;
+    }
+    try {
+      res.json(await getTtsUsage(caller));
+    } catch (error) {
+      console.error("Could not load AI voice character usage.", error);
+      res.status(503).json({
+        error: "Could not verify AI voice usage. Voice generation is unavailable until usage tracking recovers."
+      });
+    }
+  });
   app.post("/api/tts", async (req, res) => {
     const caller = await resolveCallerKey(req);
     if (!caller.ok) {
@@ -1466,6 +1583,25 @@ async function startServer() {
       });
       return;
     }
+    const requestedCharacters = getInworldCharacterCount(parsed.data.text, parsed.data.tone);
+    let quota;
+    try {
+      quota = await consumeTtsCharacters(caller, requestedCharacters);
+    } catch (error) {
+      console.error("Could not enforce AI voice character limit.", error);
+      res.status(503).json({
+        error: "Could not verify AI voice usage. Voice generation is unavailable until usage tracking recovers."
+      });
+      return;
+    }
+    if (!quota.allowed) {
+      res.status(429).json({
+        error: `Monthly AI voice limit reached. This request would exceed ${MONTHLY_TTS_CHARACTER_LIMIT.toLocaleString()} characters; ${quota.usage.remaining.toLocaleString()} remain until the monthly reset.`,
+        usage: quota.usage
+      });
+      return;
+    }
+    let providerReturnedAudio = false;
     try {
       const audio = await synthesizeWithInworld({
         apiKey: inworldApiKey,
@@ -1474,18 +1610,37 @@ async function startServer() {
         speed: parsed.data.speed,
         tone: parsed.data.tone
       });
+      providerReturnedAudio = true;
       res.json({
         audioBase64: audio.audioContent,
         mimeType: "audio/wav",
-        model: audio.model
+        model: audio.model,
+        usage: quota.usage
       });
     } catch (err) {
       if (err instanceof TtsProviderError) {
-        res.status(err.statusCode).json({ error: err.message });
+        if (err.statusCode < 500 && !providerReturnedAudio) {
+          try {
+            const refunded = await refundTtsCharacters(
+              caller,
+              quota.periodStart,
+              requestedCharacters
+            );
+            res.status(err.statusCode).json({ error: err.message, usage: refunded.usage });
+          } catch (refundError) {
+            console.error("Could not refund rejected AI voice characters.", refundError);
+            res.status(503).json({
+              error: "Voice generation failed and its character usage could not be refunded.",
+              usage: quota.usage
+            });
+          }
+          return;
+        }
+        res.status(err.statusCode).json({ error: err.message, usage: quota.usage });
         return;
       }
       const message = err instanceof Error ? err.message : "Voice generation failed.";
-      res.status(502).json({ error: message });
+      res.status(502).json({ error: message, usage: quota.usage });
     }
   });
   app.use("/api", (_req, res) => {

@@ -15,10 +15,19 @@ export function formatRelativeTime(isoString: string): string {
   const diffDays = Math.floor(diffHr / 24);
   if (diffDays < 30) return `${diffDays}d ago`;
 
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString('en-GB', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
+  });
+}
+
+export function formatDate(date: Date | string): string {
+  const value = date instanceof Date ? date : new Date(date);
+  return value.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
   });
 }
 

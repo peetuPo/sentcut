@@ -55,16 +55,18 @@ export function LeftPanel() {
 
   return (
     <aside className="flex h-full w-full flex-col overflow-hidden bg-[#141416]">
-      <div className="flex h-[36px] shrink-0 items-center justify-between border-b border-[#232327] px-3">
-        <h2 className="text-[11px] font-medium text-[#8E8E93]">
-          {TAB_TITLES[activeLeftTab]}
-        </h2>
-        {activeLeftTab === 'history' && history.length > 0 && (
-          <span className="tabular-nums text-[11px] text-[#55555A]">
-            {historyIndex + 1} / {history.length}
-          </span>
-        )}
-      </div>
+      {activeLeftTab !== 'voices' && (
+        <div className="flex h-[36px] shrink-0 items-center justify-between border-b border-[#232327] px-3">
+          <h2 className="text-[11px] font-medium text-[#8E8E93]">
+            {TAB_TITLES[activeLeftTab]}
+          </h2>
+          {activeLeftTab === 'history' && history.length > 0 && (
+            <span className="tabular-nums text-[11px] text-[#55555A]">
+              {historyIndex + 1} / {history.length}
+            </span>
+          )}
+        </div>
+      )}
 
       <motion.div
         key={activeLeftTab}

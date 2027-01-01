@@ -29,6 +29,7 @@ export interface ExportWorkerRequest {
   width: number;
   height: number;
   fps: 30 | 60;
+  speed: number;
   preset: ExportQualityPreset;
   backgroundBlob: Blob | null;
   outputFileHandle: FileSystemFileHandle | null;
@@ -50,6 +51,7 @@ export type ExportWorkerInbound = ExportWorkerRequest | ExportWorkerCancelMessag
 
 export type ExportWorkerPhase =
   | 'preparing'
+  | 'retrying'
   | 'rendering'
   | 'encoding-audio'
   | 'finalizing'
@@ -69,9 +71,33 @@ export interface ExportWorkerOutbound {
   bytes?: number;
   durationSec?: number;
   error?: string;
+  usedSoftwareVideoFallback?: boolean;
 }
 
 let cancelRequested = false;
+let progressOffset = 0;
+let progressScale = 1;
+let lastProgressPercent = 0;
+let usedSoftwareVideoFallback = false;
+
+class FrameEncodingError extends Error {
+  constructor(
+    message: string,
+    readonly isUnexpectedFrameFormat: boolean
+  ) {
+    super(message);
+    this.name = 'Error';
+  }
+}
+
+class ExportAttemptError extends Error {
+  constructor(
+    message: string,
+    readonly canRetryWithSoftware: boolean
+  ) {
+    super(message);
+  }
+}
 
 const PRESET_BITRATE: Record<ExportQualityPreset, { video: number; audio: number }> = {
   high: { video: 12_000_000, audio: 192_000 },
@@ -80,10 +106,25 @@ const PRESET_BITRATE: Record<ExportQualityPreset, { video: number; audio: number
 };
 
 function post(msg: ExportWorkerOutbound, transfer?: Transferable[]): void {
+  let outbound = msg;
+  if (msg.type === 'progress') {
+    if (msg.phase === 'retrying') {
+      outbound = { ...msg, usedSoftwareVideoFallback };
+    } else if (typeof msg.percent === 'number') {
+      const percent = Math.max(0, Math.min(100, progressOffset + msg.percent * progressScale));
+      lastProgressPercent = percent;
+      outbound = { ...msg, percent, usedSoftwareVideoFallback };
+    }
+  } else if (msg.type === 'done') {
+    outbound = { ...msg, percent: 100, usedSoftwareVideoFallback };
+  } else if (msg.type === 'error') {
+    outbound = { ...msg, usedSoftwareVideoFallback };
+  }
+
   if (transfer && transfer.length > 0) {
-    (self as unknown as DedicatedWorkerGlobalScope).postMessage(msg, transfer);
+    (self as unknown as DedicatedWorkerGlobalScope).postMessage(outbound, transfer);
   } else {
-    (self as unknown as DedicatedWorkerGlobalScope).postMessage(msg);
+    (self as unknown as DedicatedWorkerGlobalScope).postMessage(outbound);
   }
 }
 
@@ -127,12 +168,21 @@ async function* getLoopedBackgroundCanvases(
   }
 }
 
-async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
-  const { project, width, height, fps, preset, backgroundBlob, imageAssets, audio } = req;
+async function runWorkerExportAttempt(
+  req: ExportWorkerRequest,
+  hardwareAcceleration?: 'prefer-software'
+): Promise<void> {
+  const { project, width, height, fps, speed, preset, backgroundBlob, imageAssets, audio } = req;
+  if (!Number.isFinite(speed) || speed < 1 || speed > 3) {
+    throw new RangeError('Export speed must be between 1× and 3×.');
+  }
   const compiled = req.compiled ?? compileTimeline(project.script);
-  const durationSec = Math.max(0.1, compiled.durationSeconds);
-  const totalFrames = Math.max(1, Math.ceil(durationSec * fps));
+  const sourceDurationSec = Math.max(0.1, compiled.durationSeconds);
+  const totalFrames = Math.max(1, Math.ceil((sourceDurationSec / speed) * fps));
+  const durationSec = totalFrames / fps;
   const bitrates = PRESET_BITRATE[preset];
+  let currentPhase: ExportWorkerPhase = 'preparing';
+  let currentFrame = 0;
 
   let bgInput: Input | null = null;
   let bgSink: CanvasSink | null = null;
@@ -152,17 +202,6 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
 
     if (typeof OffscreenCanvas === 'undefined') {
       throw new Error('OffscreenCanvas is not supported in this browser.');
-    }
-
-    const canVideo = await canEncodeVideo('avc', {
-      width,
-      height,
-      bitrate: bitrates.video,
-    });
-    if (!canVideo) {
-      throw new Error(
-        'This browser does not support H.264 MP4 encoding via WebCodecs. Try Chrome, Edge, or a recent Safari.'
-      );
     }
 
     let usedAacFallback = false;
@@ -236,18 +275,27 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
       target,
     });
 
+    let encodedVideoPackets = 0;
     const videoSource = new CanvasSource(canvas, {
       codec: 'avc',
       quality: new Quality({ bitrate: bitrates.video }),
       keyFrameInterval: 2,
+      hardwareAcceleration,
+      onEncodedPacket: () => {
+        encodedVideoPackets++;
+      },
     });
     output.addVideoTrack(videoSource, { frameRate: fps });
 
     let audioSource: AudioSampleSource | null = null;
+    let encodedAudioPackets = 0;
     if (audio && audio.frameCount > 0 && audio.channels.length > 0) {
       audioSource = new AudioSampleSource({
         codec: 'aac',
         quality: new Quality({ bitrate: bitrates.audio }),
+        onEncodedPacket: () => {
+          encodedAudioPackets++;
+        },
       });
       output.addAudioTrack(audioSource);
     }
@@ -261,8 +309,8 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
     const bgLoop = project.settings.backgroundLoop;
     const backgroundTimestamps = function* (): Generator<number> {
       for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
-        const timestamp = frameIdx * frameDuration;
-        const targetRaw = bgOffset + timestamp * bgSpeed;
+        const sourceTimestamp = Math.min(sourceDurationSec, frameIdx * frameDuration * speed);
+        const targetRaw = bgOffset + sourceTimestamp * bgSpeed;
         yield Math.min(Math.max(0, bgDuration - 0.001), targetRaw);
       }
     };
@@ -278,11 +326,13 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
             totalFrames,
             frameDuration,
             bgOffset,
-            bgSpeed
+            bgSpeed * speed
           )
         : null;
 
+    currentPhase = 'rendering';
     for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+        currentFrame = frameIdx + 1;
       if (cancelRequested) {
         await output.cancel();
         post({ type: 'cancelled', phase: 'cancelled' });
@@ -290,10 +340,11 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
       }
 
       const timestamp = frameIdx * frameDuration;
+      const sourceTimestamp = Math.min(sourceDurationSec, timestamp * speed);
       let bgSource: CanvasImageSource | null = bgImageBitmap;
 
       if (bgSink && bgDuration > 0) {
-        const targetRaw = bgOffset + timestamp * bgSpeed;
+        const targetRaw = bgOffset + sourceTimestamp * bgSpeed;
         const wrapped = sequentialBackgroundFrames
           ? (await sequentialBackgroundFrames.next()).value
           : loopedBackgroundFrames
@@ -304,7 +355,7 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
         }
       }
 
-      renderFrame(project, timestamp, ctx, {
+      renderFrame(project, sourceTimestamp, ctx, {
         width,
         height,
         compiled,
@@ -312,7 +363,15 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
         imageAssets,
       });
 
-      await videoSource.add(timestamp, frameDuration);
+      try {
+        await videoSource.add(timestamp, frameDuration);
+      } catch (error) {
+        const details = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+        throw new FrameEncodingError(
+          `Could not encode frame ${frameIdx + 1}/${totalFrames} at ${timestamp.toFixed(3)}s (${width}×${height} @ ${fps} fps): ${details}`,
+          /unexpected frame format/i.test(details)
+        );
+      }
 
       if (frameIdx === 0 || frameIdx === totalFrames - 1 || frameIdx % 4 === 0) {
         const elapsedSec = Math.max(0.001, (performance.now() - renderStartedAt) / 1000);
@@ -337,6 +396,7 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
 
     // Feed pre-mixed planar stereo PCM audio in 4096-frame chunks
     if (audioSource && audio && audio.frameCount > 0) {
+      currentPhase = 'encoding-audio';
       post({
         type: 'progress',
         phase: 'encoding-audio',
@@ -349,7 +409,18 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
 
       const chunkSize = 4096;
       const { channels, numberOfChannels, sampleRate, frameCount } = audio;
+      if (
+        !Number.isInteger(frameCount) ||
+        frameCount <= 0 ||
+        !Number.isInteger(numberOfChannels) ||
+        numberOfChannels <= 0 ||
+        channels.length < numberOfChannels ||
+        channels.slice(0, numberOfChannels).some((channel) => channel.length < frameCount)
+      ) {
+        throw new Error('The rendered audio mix is incomplete; the export was stopped.');
+      }
 
+      let submittedAudioFrames = 0;
       for (let offset = 0; offset < frameCount; offset += chunkSize) {
         if (cancelRequested) {
           await output.cancel();
@@ -375,6 +446,7 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
 
         try {
           await audioSource.add(sample);
+          submittedAudioFrames += frames;
         } finally {
           sample.close();
         }
@@ -394,6 +466,11 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
       }
 
       audioSource.close();
+      if (submittedAudioFrames !== frameCount) {
+        throw new Error(
+          `Only ${submittedAudioFrames} of ${frameCount} audio frames were submitted; the export was stopped.`
+        );
+      }
     }
 
     if (cancelRequested) {
@@ -412,7 +489,16 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
       usedAacFallback,
     });
 
+    currentPhase = 'finalizing';
     await output.finalize();
+    if (encodedVideoPackets !== totalFrames) {
+      throw new Error(
+        `MP4 contains ${encodedVideoPackets} encoded video frames; expected ${totalFrames}.`
+      );
+    }
+    if (audioSource && encodedAudioPackets === 0) {
+      throw new Error('MP4 contains no encoded audio packets; the export was stopped.');
+    }
     const buffer = target instanceof BufferTarget ? target.buffer : null;
     const bytes = buffer?.byteLength ?? (await req.outputFileHandle?.getFile())?.size ?? 0;
     if (bytes === 0) {
@@ -435,23 +521,31 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
       buffer ? [buffer] : undefined
     );
   } catch (err) {
+    let cleanupError: unknown = null;
     if (output) {
       try {
         await output.cancel();
-      } catch {
-        // ignore cancel error after failure
+      } catch (error) {
+        cleanupError = error;
       }
     }
     if (cancelRequested) {
       post({ type: 'cancelled', phase: 'cancelled' });
       return;
     }
-    const message = err instanceof Error ? err.message : 'MP4 export failed.';
-    post({
-      type: 'error',
-      phase: 'error',
-      error: message,
-    });
+    const details =
+      err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    const message = `Export failed during ${currentPhase}${
+      currentPhase === 'rendering' ? ` at frame ${currentFrame}/${totalFrames}` : ''
+    }: ${details}`;
+    const cleanupDetails =
+      cleanupError instanceof Error ? `${cleanupError.name}: ${cleanupError.message}` : cleanupError;
+    throw new ExportAttemptError(
+      cleanupError ? `${message} Partial output cleanup failed: ${String(cleanupDetails)}` : message,
+      err instanceof FrameEncodingError &&
+        err.isUnexpectedFrameFormat &&
+        cleanupError === null
+    );
   } finally {
     if (bgImageBitmap) {
       try {
@@ -467,7 +561,96 @@ async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
         // ignore
       }
     }
-    closeBitmaps(imageAssets);
+  }
+}
+
+function postExportError(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  post({
+    type: 'error',
+    phase: 'error',
+    error: message,
+  });
+}
+
+async function runWorkerExport(req: ExportWorkerRequest): Promise<void> {
+  progressOffset = 0;
+  progressScale = 1;
+  lastProgressPercent = 0;
+  usedSoftwareVideoFallback = false;
+
+  try {
+    try {
+      await runWorkerExportAttempt(req);
+    } catch (firstError) {
+      if (cancelRequested) {
+        post({ type: 'cancelled', phase: 'cancelled' });
+        return;
+      }
+
+      if (
+        !(firstError instanceof ExportAttemptError) ||
+        !firstError.canRetryWithSoftware
+      ) {
+        postExportError(firstError);
+        return;
+      }
+
+      const { width, height, fps, preset } = req;
+      const softwareSupported = await canEncodeVideo('avc', {
+        width,
+        height,
+        bitrate: PRESET_BITRATE[preset].video,
+        frameRate: fps,
+        hardwareAcceleration: 'prefer-software',
+      }).catch(() => false);
+
+      if (cancelRequested) {
+        post({ type: 'cancelled', phase: 'cancelled' });
+        return;
+      }
+      if (!softwareSupported) {
+        postExportError(
+          new Error(
+            `${firstError.message} This browser does not report software H.264 support, so a safe retry is unavailable.`
+          )
+        );
+        return;
+      }
+
+      const retryFromPercent = lastProgressPercent;
+      progressOffset = retryFromPercent;
+      progressScale = (100 - retryFromPercent) / 100;
+      usedSoftwareVideoFallback = true;
+      post({
+        type: 'progress',
+        phase: 'retrying',
+        currentFrame: 0,
+        totalFrames: Math.max(
+          1,
+          Math.ceil((Math.max(0.1, req.compiled.durationSeconds) / req.speed) * fps)
+        ),
+        percent: retryFromPercent,
+        etaSec: null,
+        usedSoftwareVideoFallback: true,
+      });
+
+      try {
+        await runWorkerExportAttempt(req, 'prefer-software');
+      } catch (retryError) {
+        if (cancelRequested) {
+          post({ type: 'cancelled', phase: 'cancelled' });
+          return;
+        }
+        postExportError(
+          new Error(
+            `Software H.264 retry failed. Initial attempt: ${firstError.message} Software retry: ${retryError instanceof Error ? retryError.message : String(retryError)}`
+          )
+        );
+      }
+    }
+  } finally {
+    closeBitmaps(req.imageAssets);
   }
 }
 

@@ -78,6 +78,8 @@ export function PreviewStage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const bgVideoRef = useRef<HTMLVideoElement | null>(null);
   const [videoReadyTick, setVideoReadyTick] = useState(0);
+  const [backgroundVideoReloadKey, setBackgroundVideoReloadKey] = useState(0);
+  const [backgroundVideoError, setBackgroundVideoError] = useState<string | null>(null);
   const [imageAssets, setImageAssets] = useState<Record<string, HTMLImageElement>>({});
   const [stageSize, setStageSize] = useState({ width: 480, height: 640 });
   const [fontsReady, setFontsReady] = useState(false);
@@ -121,11 +123,15 @@ export function PreviewStage() {
 
   // Load active background video into a hidden <video> element
   useEffect(() => {
+    let cancelled = false;
+    let refreshAttempted = false;
+
     const disposeCurrent = () => {
       if (bgVideoRef.current) {
         const old = bgVideoRef.current;
         old.onloadeddata = null;
         old.onseeked = null;
+        old.onerror = null;
         old.pause();
         old.removeAttribute('src');
         old.load();
@@ -135,36 +141,93 @@ export function PreviewStage() {
 
     if (!user || !activeBgId || !activeBgMedia) {
       disposeCurrent();
+      setBackgroundVideoError(null);
       setVideoReadyTick((t) => t + 1);
       return;
     }
 
-    let cancelled = false;
     disposeCurrent();
+    setBackgroundVideoError(null);
 
-    void mediaRepository.resolvePlaybackUrl(user.mode, activeBgMedia).then((url) => {
-      if (cancelled || !url) return;
-      const video = document.createElement('video');
-      video.crossOrigin = 'anonymous';
-      video.playsInline = true;
-      video.preload = 'auto';
-      video.muted = true;
-      video.loop = true;
-      video.onloadeddata = () => {
-        if (!cancelled) setVideoReadyTick((t) => t + 1);
-      };
-      video.onseeked = () => {
-        if (!cancelled) setVideoReadyTick((t) => t + 1);
-      };
-      video.src = url;
-      bgVideoRef.current = video;
-    });
+    const isRemote = (activeBgMedia.storageMode ?? user.mode) === 'supabase';
+    const reportLoadError = (message: string) => {
+      if (cancelled) return;
+      if (isRemote && !refreshAttempted) {
+        refreshAttempted = true;
+        disposeCurrent();
+        void loadVideo(true);
+        return;
+      }
+      disposeCurrent();
+      setBackgroundVideoError(message);
+      setVideoReadyTick((t) => t + 1);
+    };
+
+    const loadVideo = async (forceRefresh = false) => {
+      try {
+        const url = await mediaRepository.resolvePlaybackUrl(user.mode, activeBgMedia, {
+          forceRefresh,
+        });
+        if (cancelled) return;
+        if (!url) {
+          reportLoadError(`Could not resolve ${activeBgMedia.name}.`);
+          return;
+        }
+
+        const video = document.createElement('video');
+        video.crossOrigin = 'anonymous';
+        video.playsInline = true;
+        video.preload = 'auto';
+        video.muted = true;
+        video.loop = true;
+        video.onloadeddata = () => {
+          if (!cancelled) {
+            setBackgroundVideoError(null);
+            setVideoReadyTick((t) => t + 1);
+          }
+        };
+        video.onseeked = () => {
+          if (!cancelled) setVideoReadyTick((t) => t + 1);
+        };
+        video.onerror = () => {
+          const detail = video.error?.message || 'The browser could not decode the video.';
+          reportLoadError(`${activeBgMedia.name}: ${detail}`);
+        };
+        bgVideoRef.current = video;
+        video.src = url;
+      } catch (error) {
+        reportLoadError(
+          error instanceof Error ? error.message : `Could not load ${activeBgMedia.name}.`
+        );
+      }
+    };
+
+    void loadVideo();
 
     return () => {
       cancelled = true;
       disposeCurrent();
     };
-  }, [user?.id, user?.mode, activeBgId, activeBgMedia?.id, activeBgMedia?.storage_path]);
+  }, [
+    user?.id,
+    user?.mode,
+    activeBgId,
+    activeBgMedia?.id,
+    activeBgMedia?.storage_path,
+    backgroundVideoReloadKey,
+  ]);
+
+  useEffect(() => {
+    const handleExportSettled = () => {
+      if (activeBgMedia?.kind === 'background') {
+        setBackgroundVideoReloadKey((key) => key + 1);
+      } else {
+        setVideoReadyTick((tick) => tick + 1);
+      }
+    };
+    window.addEventListener('sentcut:export-settled', handleExportSettled);
+    return () => window.removeEventListener('sentcut:export-settled', handleExportSettled);
+  }, [activeBgMedia?.kind]);
 
   // Resolve script image references ("asset:<name>") from uploaded Images media
   useEffect(() => {
@@ -503,6 +566,17 @@ export function PreviewStage() {
             aria-label="9:16 video preview"
           />
           <SafeAreaOverlay mode={settings.safeAreaGuide} />
+          {activeBgId &&
+            backgroundVideoError &&
+            !project.timeline.tracks.background.hidden && (
+            <div
+              role="alert"
+              title={backgroundVideoError}
+              className="absolute left-2 right-2 top-2 rounded-md bg-black/80 px-2.5 py-2 text-[10px] leading-snug text-[#F2B8B8]"
+            >
+              Background video unavailable. Refresh or choose another file.
+            </div>
+          )}
         </div>
       </div>
 

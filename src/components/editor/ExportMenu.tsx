@@ -26,9 +26,7 @@ import { getCompileOptionsForProject } from '../../lib/voiceUtils.ts';
 import { useAuthStore } from '../../store/authStore.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 import { useMediaStore } from '../../store/mediaStore.ts';
-import { useToastStore } from '../../store/toastStore.ts';
 import { Button } from '../ui/Button.tsx';
-import { Dialog } from '../ui/Dialog.tsx';
 import { IconButton } from '../ui/IconButton.tsx';
 import { Select } from '../ui/Select.tsx';
 
@@ -64,8 +62,12 @@ function formatEta(etaSec: number | null): string {
   return `${m}m ${s}s left`;
 }
 
-function phaseLabel(phase: ExportProgress['phase']): string {
-  switch (phase) {
+function phaseLabel(progress: ExportProgress): string {
+  if (progress.phase === 'retrying') return 'Retrying with software H.264';
+  if (progress.usedSoftwareVideoFallback && progress.phase === 'rendering') {
+    return 'Rendering with software H.264';
+  }
+  switch (progress.phase) {
     case 'preparing':
       return 'Preparing encoder';
     case 'mixing-audio':
@@ -85,6 +87,81 @@ function phaseLabel(phase: ExportProgress['phase']): string {
   }
 }
 
+function ExportSpeedSlider({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const sliderRef = useRef<HTMLDivElement>(null);
+  const progress = ((value - 1) / 2) * 100;
+
+  const updateFromPointer = (clientX: number) => {
+    const bounds = sliderRef.current?.getBoundingClientRect();
+    if (!bounds || bounds.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width));
+    onChange(Number((1 + ratio * 2).toFixed(2)));
+  };
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div
+        ref={sliderRef}
+        role="slider"
+        tabIndex={0}
+        aria-label="Export speed"
+        aria-valuemin={1}
+        aria-valuemax={3}
+        aria-valuestep={0.01}
+        aria-valuenow={value}
+        aria-valuetext={`${value.toFixed(2)} times speed`}
+        onPointerDown={(event) => {
+          event.preventDefault();
+          event.currentTarget.focus();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          updateFromPointer(event.clientX);
+        }}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            updateFromPointer(event.clientX);
+          }
+        }}
+        onKeyDown={(event) => {
+          let next = value;
+          if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next += 0.01;
+          else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next -= 0.01;
+          else if (event.key === 'Home') next = 1;
+          else if (event.key === 'End') next = 3;
+          else return;
+          event.preventDefault();
+          onChange(Number(Math.max(1, Math.min(3, next)).toFixed(2)));
+        }}
+        className="relative mx-3 flex h-6 cursor-pointer touch-none items-center outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+      >
+        <span className="pointer-events-none absolute inset-x-0 h-[4px] rounded-full bg-[#343439]">
+          <span
+            className="absolute inset-y-0 left-0 rounded-full bg-white"
+            style={{ width: `${progress}%` }}
+          />
+        </span>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.55)] ring-1 ring-white/70"
+          style={{ left: `${progress}%` }}
+        />
+      </div>
+      <div className="flex justify-between px-3 text-[9px] tabular-nums text-[#66666D]">
+        <span>1×</span>
+        <span>1.5×</span>
+        <span>2×</span>
+        <span>2.5×</span>
+        <span>3×</span>
+      </div>
+    </div>
+  );
+}
+
 function disposeExportFile(item: ExportResult): void {
   if (!item.dispose) return;
   void item.dispose().catch((error) => {
@@ -98,24 +175,25 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
   const setPlaying = useEditorStore((s) => s.setPlaying);
   const updateSettings = useEditorStore((s) => s.updateSettings);
   const mediaItems = useMediaStore((s) => s.items);
-  const showToast = useToastStore((s) => s.show);
-  const updateToast = useToastStore((s) => s.update);
-  const dismissToast = useToastStore((s) => s.dismiss);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const progressToastIdRef = useRef<string | null>(null);
-  const lastToastMessageRef = useRef('');
   const exportHistoryRef = useRef<ExportHistoryItem[]>([]);
 
   const [fps, setFps] = useState<30 | 60>(project?.settings.fps ?? 30);
+  const [exportSpeed, setExportSpeed] = useState(1);
   const [preset, setPreset] = useState<ExportQualityPreset>('standard');
   const [includeAudio, setIncludeAudio] = useState(true);
-  const [support, setSupport] = useState<ExportSupportInfo | null>(null);
+  const [supportResult, setSupportResult] = useState<{
+    preset: ExportQualityPreset;
+    fps: 30 | 60;
+    info: ExportSupportInfo;
+  } | null>(null);
   const [checkingSupport, setCheckingSupport] = useState(false);
+  const [supportError, setSupportError] = useState<string | null>(null);
 
   const [stage, setStage] = useState<ExportStage>('configure');
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [cancelRequested, setCancelRequested] = useState(false);
   const [progress, setProgress] = useState<ExportProgress>({
     phase: 'preparing',
     percent: 0,
@@ -123,10 +201,13 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
     totalFrames: 0,
     etaSec: null,
     usedAacFallback: false,
+    usedSoftwareVideoFallback: false,
   });
   const [result, setResult] = useState<ExportResult | null>(null);
   const [exportHistory, setExportHistory] = useState<ExportHistoryItem[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const support =
+    supportResult?.preset === preset && supportResult.fps === fps ? supportResult.info : null;
 
   const compiled = useMemo(
     () =>
@@ -149,8 +230,12 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
   const customEndSec = project?.settings.videoEndSeconds ?? null;
   const durationSec = getEffectiveDurationSec(compiled?.durationSeconds ?? 0, customEndSec);
   const dims = getExportDimensions(preset);
-  const estimatedBytes = estimateExportBytes(durationSec, preset);
-  const totalFrames = Math.max(0, Math.ceil(durationSec * fps));
+  const exportSourceDurationSec = durationSec > 0 ? Math.max(0.1, durationSec) : 0;
+  const totalFrames = exportSourceDurationSec
+    ? Math.max(1, Math.ceil((exportSourceDurationSec / exportSpeed) * fps))
+    : 0;
+  const outputDurationSec = totalFrames / fps;
+  const estimatedBytes = estimateExportBytes(outputDurationSec, preset);
 
   // Sync default fps when project changes or menu opens while idle
   useEffect(() => {
@@ -159,14 +244,31 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
     setFps(project?.settings.fps ?? 30);
   }, [open, project?.id]);
 
-  // Run WebCodecs preflight when menu opens
+  useEffect(() => {
+    setExportSpeed(1);
+  }, [project?.id]);
+
+  // Check support against the selected output dimensions, bitrate and frame rate.
   useEffect(() => {
     if (!open) return;
     let active = true;
     setCheckingSupport(true);
-    void checkExportSupport(preset)
+    setSupportResult(null);
+    setSupportError(null);
+    void checkExportSupport(preset, fps)
       .then((info) => {
-        if (active) setSupport(info);
+        if (active) {
+          setSupportResult({ preset, fps, info });
+          setSupportError(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setSupportResult(null);
+          setSupportError(
+            error instanceof Error ? error.message : 'Could not check MP4 encoder support.'
+          );
+        }
       })
       .finally(() => {
         if (active) setCheckingSupport(false);
@@ -174,7 +276,7 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
     return () => {
       active = false;
     };
-  }, [open, preset]);
+  }, [open, preset, fps]);
 
   // Dismiss dropdown when clicking outside or pressing Escape (ignore clicks inside portaled Select listboxes)
   useEffect(() => {
@@ -205,10 +307,6 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
     return () => {
       abortRef.current?.abort();
       abortRef.current = null;
-      if (progressToastIdRef.current) {
-        useToastStore.getState().dismiss(progressToastIdRef.current);
-        progressToastIdRef.current = null;
-      }
       for (const item of exportHistoryRef.current) {
         disposeExportFile(item);
       }
@@ -222,16 +320,7 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
     stage !== 'exporting' &&
     !checkingSupport &&
     Boolean(support?.webCodecs && support?.offscreenCanvas && support?.h264);
-
-  const clearProgressToast = () => {
-    if (progressToastIdRef.current) {
-      dismissToast(progressToastIdRef.current);
-      progressToastIdRef.current = null;
-    }
-    lastToastMessageRef.current = '';
-  };
-
-  const closeDialog = () => setDialogOpen(false);
+  const showButtonProgress = stage === 'exporting' && !open;
 
   const handleStart = async () => {
     if (!user || !canStart) return;
@@ -239,7 +328,7 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
     abortRef.current = controller;
     setPlaying(false);
     setStage('exporting');
-    setDialogOpen(true);
+    setCancelRequested(false);
     setErrorMsg(null);
     setResult(null);
     setProgress({
@@ -249,31 +338,18 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
       totalFrames,
       etaSec: null,
       usedAacFallback: false,
+      usedSoftwareVideoFallback: false,
     });
-    progressToastIdRef.current = showToast('Preparing encoder - 0%', {
-      durationMs: 0,
-      progress: 0,
-      dismissible: false,
-    });
-    lastToastMessageRef.current = 'Preparing encoder - 0%';
-    onOpenChange(false);
+    onOpenChange(true);
 
     try {
       const exported = await runExport(
         project,
         mediaItems,
         user.mode,
-        { fps, preset, includeAudio },
+        { fps, speed: exportSpeed, preset, includeAudio },
         (next) => {
           setProgress(next);
-          const message = `${phaseLabel(next.phase)} - ${Math.round(next.percent)}%`;
-          if (progressToastIdRef.current && message !== lastToastMessageRef.current) {
-            lastToastMessageRef.current = message;
-            updateToast(progressToastIdRef.current, {
-              message,
-              progress: next.percent,
-            });
-          }
         },
         controller.signal
       );
@@ -291,20 +367,19 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
       }
       exportHistoryRef.current = nextHistory.slice(0, MAX_EXPORT_HISTORY);
       setExportHistory(exportHistoryRef.current);
-      setDialogOpen(true);
+      onOpenChange(true);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setStage('configure');
-        setDialogOpen(false);
-        showToast('Export cancelled.');
         return;
       }
       setErrorMsg(err instanceof Error ? err.message : 'Export failed.');
       setStage('error');
-      setDialogOpen(true);
+      onOpenChange(true);
     } finally {
       abortRef.current = null;
-      clearProgressToast();
+      setCancelRequested(false);
+      window.dispatchEvent(new Event('sentcut:export-settled'));
     }
   };
 
@@ -312,11 +387,21 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
     <div ref={containerRef} className="relative">
       <button
         type="button"
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={open}
+        aria-busy={stage === 'exporting'}
+        aria-label={
+          stage === 'exporting'
+            ? open
+              ? 'Exporting MP4'
+              : `Exporting MP4: ${Math.round(progress.percent)} percent`
+            : stage === 'done'
+              ? 'Export ready'
+              : 'Export MP4'
+        }
         title="Export MP4 (Ctrl+E)"
         onClick={() => onOpenChange(!open)}
-        className={`flex h-11 items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-[120ms] sm:h-[28px] ${
+        className={`relative flex h-11 items-center gap-1.5 overflow-hidden rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-[120ms] sm:h-[28px] ${
           stage === 'exporting'
             ? 'bg-[#252529] text-[#F2F2F3] ring-1 ring-[#3A3A41]'
             : 'bg-white text-[#0B0B0C] shadow-[0_1px_2px_rgba(0,0,0,0.18)] hover:bg-[#E5E5E7]'
@@ -324,7 +409,13 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
       >
         <Export size={13} />
         <span className="tabular-nums">
-          {stage === 'exporting' ? `${Math.round(progress.percent)}%` : 'Export'}
+          {stage === 'exporting'
+            ? open
+              ? 'Exporting…'
+              : `${Math.round(progress.percent)}%`
+            : stage === 'done'
+              ? 'Ready'
+              : 'Export'}
         </span>
         <CaretDown
           size={11}
@@ -332,6 +423,18 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
             stage === 'exporting' ? 'text-[#8E8E93]' : 'text-[#0B0B0C]/70'
           }`}
         />
+        {showButtonProgress && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-[2px] bg-[#1C1C1F]"
+          >
+            <motion.span
+              className="block h-full bg-white"
+              animate={{ width: `${Math.max(2, Math.min(100, progress.percent))}%` }}
+              transition={{ duration: 0.2, ease: UI_EASE }}
+            />
+          </span>
+        )}
       </button>
 
       <AnimatePresence>
@@ -385,6 +488,19 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
                     </div>
                   </div>
 
+                  <div className="flex flex-col gap-1.5">
+                    <span className="flex items-center justify-between text-[11px] font-medium text-[#8E8E93]">
+                      <span>Export speed</span>
+                      <span className="tabular-nums text-[#F2F2F3]">
+                        {exportSpeed.toFixed(2)}×
+                      </span>
+                    </span>
+                    <ExportSpeedSlider value={exportSpeed} onChange={setExportSpeed} />
+                    <span className="text-[10px] leading-snug text-[#8E8E93]">
+                      Speeds up video and audio; audio pitch rises with the speed.
+                    </span>
+                  </div>
+
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-[11px] font-medium text-[#8E8E93]">Range</span>
                     <div className="flex items-center gap-2">
@@ -403,6 +519,13 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
                         </button>
                       )}
                     </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[11px] font-medium text-[#8E8E93]">Output length</span>
+                    <span className="tabular-nums text-[11.5px] text-[#F2F2F3]">
+                      {formatTimecode(outputDurationSec)}
+                    </span>
                   </div>
 
                   <label className="flex cursor-pointer items-center justify-between gap-3">
@@ -426,7 +549,7 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
 
                   <div className="flex items-center justify-between gap-2 border-y border-[#29292E] py-2 text-[10px] text-[#8E8E93]">
                     <span className="tabular-nums">
-                      {dims.width}×{dims.height} · {formatTimecode(durationSec)}
+                      {dims.width}×{dims.height} · {formatTimecode(outputDurationSec)}
                     </span>
                     <span className="tabular-nums">~{formatBytes(estimatedBytes)}</span>
                   </div>
@@ -435,6 +558,12 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
                     <div className="flex items-start gap-2 rounded-[6px] bg-[rgba(200,75,75,0.12)] px-2.5 py-2 text-[11px] leading-snug text-[#E88A8A]">
                       <WarningCircle size={13} className="mt-0.5 shrink-0" />
                       <span>Use Chrome, Edge, or Safari with WebCodecs H.264 support.</span>
+                    </div>
+                  )}
+
+                  {supportError && (
+                    <div className="rounded-[6px] bg-[rgba(200,75,75,0.12)] px-2.5 py-2 text-[11px] leading-snug text-[#E88A8A]">
+                      Could not check export support: {supportError}
                     </div>
                   )}
 
@@ -461,13 +590,20 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
               {stage === 'exporting' && (
                 <div className="flex flex-col gap-3">
                   <div className="flex items-center justify-between text-[12px]">
-                    <span className="font-medium text-[#F2F2F3]">{phaseLabel(progress.phase)}</span>
+                    <span className="font-medium text-[#F2F2F3]">{phaseLabel(progress)}</span>
                     <span className="tabular-nums text-[#8E8E93]">
                       {Math.round(progress.percent)}%
                     </span>
                   </div>
 
-                  <div className="h-[6px] w-full overflow-hidden rounded-[3px] bg-[#1C1C1F]">
+                  <div
+                    role="progressbar"
+                    aria-label="Export progress"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(progress.percent)}
+                    className="h-[6px] w-full overflow-hidden rounded-[3px] bg-[#1C1C1F]"
+                  >
                     <motion.div
                       className="h-full bg-[#FFFFFF]"
                       initial={{ width: 0 }}
@@ -483,19 +619,43 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
                     <span>{formatEta(progress.etaSec)}</span>
                   </div>
 
-                  <Button variant="secondary" fullWidth onClick={() => abortRef.current?.abort()}>
-                    Cancel
+                  <Button
+                    variant="secondary"
+                    fullWidth
+                    disabled={cancelRequested}
+                    onClick={() => {
+                      setCancelRequested(true);
+                      abortRef.current?.abort();
+                    }}
+                  >
+                    {cancelRequested ? 'Canceling export…' : 'Cancel export'}
                   </Button>
                 </div>
               )}
 
               {stage === 'done' && result && (
-                <div className="grid grid-cols-2 gap-1.5">
-                  <Button variant="secondary" onClick={() => triggerDownload(result.blob, result.fileName)}>
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-start gap-2 border-b border-[#29292E] pb-3">
+                    <CheckCircle size={16} weight="fill" className="mt-0.5 shrink-0 text-[#6BC17B]" />
+                    <div className="min-w-0">
+                      <p className="text-[12px] font-medium text-[#F2F2F3]">Your video is ready</p>
+                      <p className="mt-1 break-all text-[11px] text-[#D8D8DC]">{result.fileName}</p>
+                      <p className="mt-1 text-[10px] tabular-nums text-[#8E8E93]">
+                        {formatBytes(result.sizeBytes)} · {formatTimecode(result.durationSec)}
+                        {result.usedAacFallback ? ' · AAC' : ''}
+                        {result.usedSoftwareVideoFallback ? ' · Software H.264' : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="primary"
+                    fullWidth
+                    onClick={() => triggerDownload(result.blob, result.fileName)}
+                  >
                     <DownloadSimple size={13} />
-                    Download
+                    Download MP4
                   </Button>
-                  <Button variant="primary" onClick={() => setStage('configure')}>
+                  <Button variant="secondary" fullWidth onClick={() => setStage('configure')}>
                     Export again
                   </Button>
                 </div>
@@ -519,9 +679,12 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
               )}
 
               {exportHistory.length > 0 && (
-                <section className="mt-4 border-t border-[#29292E] pt-3.5">
-                  <div className="mb-1 flex items-center justify-between">
-                    <h3 className="text-[11px] font-semibold text-[#D8D8DC]">Recent exports</h3>
+                <section className="mt-4 pt-3.5">
+                  <div className="mb-1 flex items-center gap-2">
+                    <h3 className="shrink-0 text-[11px] font-semibold text-[#55555A]">
+                      Recent exports
+                    </h3>
+                    <span aria-hidden="true" className="h-px flex-1 bg-[#55555A]" />
                   </div>
                   <div>
                     {exportHistory.map((item) => (
@@ -554,101 +717,6 @@ export function ExportMenu({ open, onOpenChange }: ExportMenuProps) {
         )}
       </AnimatePresence>
 
-      <Dialog
-        open={dialogOpen}
-        title={
-          stage === 'exporting'
-            ? 'Exporting video'
-            : stage === 'done'
-              ? 'Your video is ready'
-              : 'Export failed'
-        }
-        onClose={closeDialog}
-        widthClass="max-w-[360px]"
-        closeOnEscape={false}
-        closeOnBackdrop={false}
-      >
-                    {stage === 'exporting' && (
-                      <div className="flex flex-col gap-3">
-                        <div className="flex items-end justify-between gap-4">
-                          <div>
-                            <p className="text-[11px] font-medium text-[#E8E8EB]">
-                              {phaseLabel(progress.phase)}
-                            </p>
-                          </div>
-                          <span className="text-[20px] font-semibold tabular-nums tracking-[-0.04em] text-white">
-                            {Math.round(progress.percent)}%
-                          </span>
-                        </div>
-                        <div className="h-[5px] overflow-hidden rounded-full bg-[#29292E]">
-                          <motion.div
-                            className="h-full rounded-full bg-white"
-                            initial={{ width: 0 }}
-                            animate={{
-                              width: `${Math.max(2, Math.min(100, progress.percent))}%`,
-                            }}
-                            transition={{ duration: 0.2, ease: UI_EASE }}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] tabular-nums text-[#85858D]">
-                            {formatEta(progress.etaSec)}
-                          </span>
-                          <Button
-                            variant="destructive"
-                            onClick={() => abortRef.current?.abort()}
-                          >
-                            Cancel export
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-
-                    {stage === 'done' && result && (
-                      <div className="flex flex-col gap-3">
-                        <div className="border-b border-[#29292E] pb-3">
-                          <CheckCircle
-                            size={20}
-                            weight="fill"
-                            className="mb-2 text-[#6BC17B]"
-                          />
-                          <p className="break-all text-[11px] font-medium leading-snug text-[#F2F2F3]">
-                            {result.fileName}
-                          </p>
-                          <p className="mt-1 text-[10px] tabular-nums text-[#8E8E93]">
-                            {formatBytes(result.sizeBytes)} · {formatTimecode(result.durationSec)}
-                            {result.usedAacFallback ? ' · AAC' : ''}
-                          </p>
-                        </div>
-                        <Button
-                          variant="primary"
-                          fullWidth
-                          className="h-[32px] rounded-[6px] text-[11px]"
-                          onClick={() => triggerDownload(result.blob, result.fileName)}
-                        >
-                          <DownloadSimple size={15} />
-                          Download MP4
-                        </Button>
-                      </div>
-                    )}
-
-                    {stage === 'error' && (
-                      <div className="flex flex-col gap-3">
-                        <div className="flex items-start gap-2 text-[11px] leading-snug text-[#E7B8B8]">
-                          <WarningCircle size={15} className="mt-0.5 shrink-0" />
-                          <span>{errorMsg ?? 'MP4 export failed.'}</span>
-                        </div>
-                        <Button
-                          variant="primary"
-                          fullWidth
-                          className="h-[32px] rounded-[6px]"
-                          onClick={() => void handleStart()}
-                        >
-                          Retry export
-                        </Button>
-                      </div>
-                    )}
-      </Dialog>
     </div>
   );
 }

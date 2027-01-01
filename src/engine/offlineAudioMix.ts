@@ -73,12 +73,13 @@ function applyMusicDuckingEnvelope(
   clipEnd: number,
   baseVolume: number,
   duckLevel: number,
-  ranges: Array<{ start: number; end: number }>
+  ranges: Array<{ start: number; end: number }>,
+  playbackSpeed: number
 ): void {
   const clampedDuck = Math.max(0, Math.min(1, duckLevel));
   const duckedGain = baseVolume * clampedDuck;
-  const attack = 0.06;
-  const release = 0.16;
+  const attack = 0.06 / playbackSpeed;
+  const release = 0.16 / playbackSpeed;
 
   // Evaluate starting level at clipStart
   const insideAtStart = ranges.some((r) => clipStart >= r.start && clipStart < r.end);
@@ -112,9 +113,15 @@ export async function renderOfflineAudioMix(
   mediaItems: MediaItem[],
   userMode: 'supabase' | 'local',
   backgroundBlob: Blob | null,
+  playbackSpeed: number,
+  outputDurationSec: number,
   signal?: AbortSignal
 ): Promise<OfflineAudioMixResult> {
-  const durationSec = Math.max(0.1, compiled.durationSeconds);
+  if (!Number.isFinite(playbackSpeed) || playbackSpeed < 1 || playbackSpeed > 3) {
+    throw new RangeError('Export speed must be between 1× and 3×.');
+  }
+  const sourceDurationSec = Math.max(0.1, compiled.durationSeconds);
+  const durationSec = Math.max(0.1, outputDurationSec);
   const frameCount = Math.max(1, Math.ceil(durationSec * EXPORT_SAMPLE_RATE));
 
   const OfflineCtx =
@@ -169,18 +176,19 @@ export async function renderOfflineAudioMix(
   if (sfxAudible) {
     for (const ev of compiled.events) {
       if (ev.kind !== 'message' || !ev.sfxEnabled) continue;
-      if (ev.appearTime < 0 || ev.appearTime >= durationSec) continue;
+      if (ev.appearTime < 0 || ev.appearTime >= sourceDurationSec) continue;
       const buf = ev.isMe ? sendBuffer : receiveBuffer;
       const vol = ev.isMe ? project.settings.sendSfxVolume : project.settings.receiveSfxVolume;
       if (!buf || vol <= 0) continue;
 
       const src = ctx.createBufferSource();
       src.buffer = buf;
+      src.playbackRate.value = playbackSpeed;
       const gain = ctx.createGain();
       gain.gain.value = vol;
       src.connect(gain);
       gain.connect(masterComp);
-      src.start(ev.appearTime);
+      src.start(ev.appearTime / playbackSpeed);
     }
   }
 
@@ -217,7 +225,14 @@ export async function renderOfflineAudioMix(
     ? buildDuckingRanges(
         activeClips
           .filter((c) => c.trackId === 'voice' && c.mediaId && decodedByMediaId.has(c.mediaId))
-          .map((c) => ({ startTime: c.startTime, duration: c.duration }))
+          .map((c) => {
+            const startTime = Math.max(0, c.startTime);
+            const endTime = Math.min(sourceDurationSec, c.startTime + c.duration);
+            return {
+              startTime: startTime / playbackSpeed,
+              duration: Math.max(0, endTime - startTime) / playbackSpeed,
+            };
+          })
       )
     : [];
 
@@ -226,19 +241,29 @@ export async function renderOfflineAudioMix(
     if (!clip.mediaId) continue;
     const buffer = decodedByMediaId.get(clip.mediaId);
     if (!buffer) continue;
-    const clipStart = Math.max(0, clip.startTime);
-    if (clipStart >= durationSec) continue;
-    const clipEnd = Math.min(durationSec, clip.startTime + clip.duration);
+    const sourceClipStart = Math.max(0, clip.startTime);
+    if (sourceClipStart >= sourceDurationSec) continue;
+    const sourceClipEnd = Math.min(sourceDurationSec, clip.startTime + clip.duration);
+    const sourcePlayDuration = sourceClipEnd - sourceClipStart;
+    if (sourcePlayDuration <= 0.01) continue;
+    const clipStart = sourceClipStart / playbackSpeed;
+    const clipEnd = sourceClipEnd / playbackSpeed;
     const playDur = clipEnd - clipStart;
-    if (playDur <= 0.01) continue;
 
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = Boolean(clip.loop);
+    src.playbackRate.value = playbackSpeed;
 
     const fadeGain = ctx.createGain();
-    const fi = Math.min(playDur * 0.5, Math.max(0, clip.fadeIn ?? 0));
-    const fo = Math.min(playDur * 0.5, Math.max(0, clip.fadeOut ?? 0));
+    const fi = Math.min(
+      playDur * 0.5,
+      Math.max(0, clip.fadeIn ?? 0) / playbackSpeed
+    );
+    const fo = Math.min(
+      playDur * 0.5,
+      Math.max(0, clip.fadeOut ?? 0) / playbackSpeed
+    );
     if (fi > 0) {
       fadeGain.gain.setValueAtTime(0, clipStart);
       fadeGain.gain.linearRampToValueAtTime(1, clipStart + fi);
@@ -258,7 +283,8 @@ export async function renderOfflineAudioMix(
         clipEnd,
         clip.volume,
         project.settings.musicDuckingLevel,
-        duckRanges
+        duckRanges,
+        playbackSpeed
       );
     } else {
       levelGain.gain.setValueAtTime(clip.volume, clipStart);
@@ -276,7 +302,9 @@ export async function renderOfflineAudioMix(
     src.start(
       clipStart,
       offset,
-      src.loop ? playDur : Math.min(playDur, Math.max(0.01, buffer.duration - offset))
+      src.loop
+        ? sourcePlayDuration
+        : Math.min(sourcePlayDuration, Math.max(0.01, buffer.duration - offset))
     );
   }
 
@@ -289,8 +317,9 @@ export async function renderOfflineAudioMix(
       const bgAudio = await ctx.decodeAudioData(arr);
       const src = ctx.createBufferSource();
       src.buffer = bgAudio;
-      const speed = Math.max(0.25, Math.min(2, project.settings.backgroundSpeed));
-      src.playbackRate.value = speed;
+      const backgroundSpeed = Math.max(0.25, Math.min(2, project.settings.backgroundSpeed));
+      const sourcePlaybackRate = playbackSpeed * backgroundSpeed;
+      src.playbackRate.value = sourcePlaybackRate;
       src.loop = project.settings.backgroundLoop;
 
       const bgGain = ctx.createGain();
@@ -304,7 +333,14 @@ export async function renderOfflineAudioMix(
             ? Math.max(0, project.settings.backgroundStartOffset) % bgAudio.duration
             : Math.min(bgAudio.duration - 0.02, Math.max(0, project.settings.backgroundStartOffset))
           : 0;
-      src.start(0, startOffset, src.loop ? durationSec : Math.min(durationSec, bgAudio.duration));
+      const sourceDuration = sourceDurationSec * backgroundSpeed;
+      src.start(
+        0,
+        startOffset,
+        src.loop
+          ? durationSec * sourcePlaybackRate
+          : Math.min(sourceDuration, Math.max(0.01, bgAudio.duration - startOffset))
+      );
     } catch {
       // Background video may have no audio track or unsupported codec — skip silently
     }
@@ -316,7 +352,7 @@ export async function renderOfflineAudioMix(
 
   const channels: Float32Array[] = [];
   for (let ch = 0; ch < rendered.numberOfChannels; ch++) {
-    channels.push(rendered.getChannelData(ch).slice());
+    channels.push(rendered.getChannelData(ch));
   }
 
   return {

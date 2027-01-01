@@ -1,4 +1,4 @@
-import { canEncodeAudio, canEncodeVideo } from 'mediabunny';
+import { ALL_FORMATS, BlobSource, Input, canEncodeAudio, canEncodeVideo } from 'mediabunny';
 import { compileTimeline, getEffectiveDurationSec } from './compiler.ts';
 import type {
   ExportQualityPreset,
@@ -20,6 +20,7 @@ export type { ExportQualityPreset, ExportWorkerPhase };
 
 export interface ExportOptions {
   fps: 30 | 60;
+  speed: number;
   preset: ExportQualityPreset;
   includeAudio: boolean;
 }
@@ -39,6 +40,7 @@ export interface ExportProgress {
   totalFrames: number;
   etaSec: number | null;
   usedAacFallback: boolean;
+  usedSoftwareVideoFallback: boolean;
 }
 
 export interface ExportResult {
@@ -47,6 +49,7 @@ export interface ExportResult {
   sizeBytes: number;
   durationSec: number;
   usedAacFallback: boolean;
+  usedSoftwareVideoFallback: boolean;
   dispose?: () => Promise<void>;
 }
 
@@ -120,7 +123,10 @@ async function removeTemporaryExportFile(file: TemporaryExportFile | null): Prom
   }
 }
 
-export async function checkExportSupport(preset: ExportQualityPreset = 'standard'): Promise<ExportSupportInfo> {
+export async function checkExportSupport(
+  preset: ExportQualityPreset = 'standard',
+  fps: 30 | 60 = 30
+): Promise<ExportSupportInfo> {
   const webCodecs =
     typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined';
   const offscreenCanvas = typeof OffscreenCanvas !== 'undefined';
@@ -139,6 +145,7 @@ export async function checkExportSupport(preset: ExportQualityPreset = 'standard
     width: dims.width,
     height: dims.height,
     bitrate: preset === 'high' ? 12_000_000 : preset === 'standard' ? 6_500_000 : 3_000_000,
+    frameRate: fps,
   }).catch(() => false);
 
   const aacNative = await canEncodeAudio('aac', {
@@ -161,11 +168,18 @@ async function resolveMediaBlob(
   item: MediaItem,
   signal?: AbortSignal
 ): Promise<Blob> {
-  const url = await mediaRepository.resolvePlaybackUrl(userMode, item);
+  let url = await mediaRepository.resolvePlaybackUrl(userMode, item);
   if (!url) {
     throw new Error(`Could not locate "${item.name}" in the media library.`);
   }
-  const res = await fetch(url, { signal });
+  let res = await fetch(url, { signal });
+  if (
+    (res.status === 401 || res.status === 403) &&
+    (item.storageMode ?? userMode) === 'supabase'
+  ) {
+    url = await mediaRepository.resolvePlaybackUrl(userMode, item, { forceRefresh: true });
+    if (url) res = await fetch(url, { signal });
+  }
   if (!res.ok) {
     throw new Error(`Could not load "${item.name}" from the media library (HTTP ${res.status}).`);
   }
@@ -174,6 +188,53 @@ async function resolveMediaBlob(
     return new Blob([blob], { type: item.mime });
   }
   return blob;
+}
+
+async function verifyExportBlob(
+  blob: Blob,
+  expectedDurationSec: number,
+  fps: number,
+  includeAudio: boolean
+): Promise<void> {
+  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  try {
+    if (!(await input.canRead())) {
+      throw new Error('The exported MP4 could not be parsed; no download was kept.');
+    }
+
+    const videoTrack = await input.getPrimaryVideoTrack();
+    if (!videoTrack) {
+      throw new Error('The exported MP4 has no video track; no download was kept.');
+    }
+    const videoDuration = await videoTrack.computeDuration();
+    const toleranceSec = Math.max(0.1, 2 / fps);
+    if (
+      !Number.isFinite(videoDuration) ||
+      Math.abs(videoDuration - expectedDurationSec) > toleranceSec
+    ) {
+      throw new Error(
+        `The exported video track is incomplete (${videoDuration.toFixed(2)}s; expected ${expectedDurationSec.toFixed(2)}s).`
+      );
+    }
+
+    if (includeAudio) {
+      const audioTrack = await input.getPrimaryAudioTrack();
+      if (!audioTrack) {
+        throw new Error('The exported MP4 has no audio track; no download was kept.');
+      }
+      const audioDuration = await audioTrack.computeDuration();
+      if (
+        !Number.isFinite(audioDuration) ||
+        audioDuration + 0.05 < expectedDurationSec
+      ) {
+        throw new Error(
+          `The exported audio track is incomplete (${audioDuration.toFixed(2)}s; expected ${expectedDurationSec.toFixed(2)}s).`
+        );
+      }
+    }
+  } finally {
+    input.dispose();
+  }
 }
 
 export async function runExport(
@@ -186,6 +247,9 @@ export async function runExport(
 ): Promise<ExportResult> {
   if (signal?.aborted) {
     throw new DOMException('Export cancelled.', 'AbortError');
+  }
+  if (!Number.isFinite(options.speed) || options.speed < 1 || options.speed > 3) {
+    throw new RangeError('Export speed must be between 1× and 3×.');
   }
 
   // Ensure fonts are settled before rendering
@@ -217,7 +281,12 @@ export async function runExport(
   }
 
   const dims = getExportDimensions(options.preset);
-  const totalFrames = Math.max(1, Math.ceil(exportCompiled.durationSeconds * options.fps));
+  const sourceDurationSec = Math.max(0.1, exportCompiled.durationSeconds);
+  const totalFrames = Math.max(
+    1,
+    Math.ceil((sourceDurationSec / options.speed) * options.fps)
+  );
+  const outputDurationSec = totalFrames / options.fps;
 
   onProgress({
     phase: 'preparing',
@@ -226,6 +295,7 @@ export async function runExport(
     totalFrames,
     etaSec: null,
     usedAacFallback: false,
+    usedSoftwareVideoFallback: false,
   });
 
   // Resolve background blob
@@ -285,6 +355,7 @@ export async function runExport(
       totalFrames,
       etaSec: null,
       usedAacFallback: false,
+      usedSoftwareVideoFallback: false,
     });
     let mix;
     try {
@@ -294,6 +365,8 @@ export async function runExport(
         mediaItems,
         userMode,
         backgroundBlob,
+        options.speed,
+        outputDurationSec,
         signal
       );
     } catch (error) {
@@ -321,7 +394,7 @@ export async function runExport(
   }
   if (
     !temporaryFile &&
-    estimateExportBytes(exportCompiled.durationSeconds, options.preset) > MAX_BUFFERED_EXPORT_BYTES
+    estimateExportBytes(outputDurationSec, options.preset) > MAX_BUFFERED_EXPORT_BYTES
   ) {
     closeImageAssets(imageAssets);
     throw new Error(
@@ -342,6 +415,7 @@ export async function runExport(
 
     let settled = false;
     let usedAacFallback = false;
+    let usedSoftwareVideoFallback = false;
 
     const cleanup = () => {
       signal?.removeEventListener('abort', onAbort);
@@ -367,6 +441,9 @@ export async function runExport(
       if (typeof msg.usedAacFallback === 'boolean') {
         usedAacFallback = msg.usedAacFallback;
       }
+      if (typeof msg.usedSoftwareVideoFallback === 'boolean') {
+        usedSoftwareVideoFallback = msg.usedSoftwareVideoFallback;
+      }
 
       if (msg.type === 'progress') {
         onProgress({
@@ -376,6 +453,7 @@ export async function runExport(
           totalFrames: msg.totalFrames ?? totalFrames,
           etaSec: msg.etaSec ?? null,
           usedAacFallback,
+          usedSoftwareVideoFallback,
         });
         return;
       }
@@ -393,14 +471,21 @@ export async function runExport(
             if (blob.size === 0) {
               throw new Error('Export produced an empty MP4 file.');
             }
+            await verifyExportBlob(
+              blob,
+              msg.durationSec ?? outputDurationSec,
+              options.fps,
+              options.includeAudio
+            );
             const retainedFile = msg.buffer ? null : outputFile;
             retainTemporaryFile = Boolean(retainedFile);
             resolve({
               blob,
               fileName: sanitizeExportFilename(project.title),
               sizeBytes: msg.bytes ?? blob.size,
-              durationSec: msg.durationSec ?? compiled.durationSeconds,
+              durationSec: msg.durationSec ?? outputDurationSec,
               usedAacFallback,
+              usedSoftwareVideoFallback,
               dispose: retainedFile ? () => removeTemporaryExportFile(retainedFile) : undefined,
             });
           } catch (error) {
@@ -448,10 +533,11 @@ export async function runExport(
       height: dims.height,
       fps: options.fps,
       preset: options.preset,
+      speed: options.speed,
       backgroundBlob,
       outputFileHandle: temporaryFile?.handle ?? null,
       allowBufferTarget:
-        estimateExportBytes(exportCompiled.durationSeconds, options.preset) <=
+        estimateExportBytes(outputDurationSec, options.preset) <=
         MAX_BUFFERED_EXPORT_BYTES,
       imageAssets,
       audio: mixedAudio,
